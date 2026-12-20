@@ -46,4 +46,14 @@ public static class MiaoNetCommands
             Engine.Commands.Log(line);
     }
 #endif
+
+    [Command("mn_oobe", "Goto oobe.")]
+    public static void OpenOobe()
+    {
+        if (Engine.Scene is Overworld overworld)
+        {
+            overworld.ReloadMenus(Overworld.StartMode.ReturnFromOptions);
+            overworld.Goto<OuiMiaoNetOobe>();
+        }
+    }
 }

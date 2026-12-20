@@ -511,6 +511,12 @@ public sealed class MiaoNetModule : EverestModule
                 self.Goto<OuiConflict>();
                 return;
             }
+            if (!Settings.ShownOobe)
+            {
+                Settings.ShownOobe = true;
+                self.Goto<OuiMiaoNetOobe>();
+                return;
+            }
             if (Settings.ConnectOnGameStart)
             {
                 Celeste.Instance.Components.Add(new DelayedConnectComponent(Celeste.Instance, TimeSpan.FromSeconds(4)));
