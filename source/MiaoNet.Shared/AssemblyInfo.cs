@@ -46,10 +46,10 @@ using MiaoNet.Shared;
     typeof(PacketPlayerChannelMovedNotification),
     typeof(PacketChannelCreated),
     typeof(PacketPlayerChannelMoveFailed),
-
     typeof(PacketPlayerDashTrail),
     typeof(PacketModShareRequest),
     typeof(PacketModShareResponse),
     typeof(PacketModInfoRequest),
-    typeof(PacketModInfoResponse)
+    typeof(PacketModInfoResponse),
+    typeof(PacketTickRate)
 ])]
