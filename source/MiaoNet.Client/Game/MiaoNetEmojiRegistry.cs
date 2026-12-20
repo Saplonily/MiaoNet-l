@@ -65,7 +65,8 @@ internal static class MiaoNetEmojiRegistry
 
     public static void RegisterAvatar(string id, MTexture texture, VirtualTexture? ownedTexture = null)
     {
-        Emoji.Register(id, texture, 64, 64);
+        MTexture emojiTexture = texture.GetSubtexture(0, 0, texture.Width, texture.Height);
+        Emoji.Register(id, emojiTexture, 64, 64);
         Emoji.Fill(MiaoNetFont.ENZhsFont);
         if (avatarTextures.Remove(id, out VirtualTexture? previousTexture))
         {

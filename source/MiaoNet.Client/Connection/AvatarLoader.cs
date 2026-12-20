@@ -48,11 +48,11 @@ internal sealed class AvatarLoader
                 postIfCurrent(() =>
                 {
                     if (GFX.Portraits.Has(portraitPath))
-                        MiaoNetEmojiRegistry.RegisterAvatar(sid, GFX.Portraits[portraitPath]);
+                        RegisterAvatar(sid, GFX.Portraits[portraitPath], avatarConfig);
                     else
                     {
                         Logger.Warn(LT.MiaoNetAvatar, $"Portrait texture \"{portraitPath}\" does not exist for player {playerInfo.DisplayName}.");
-                        MiaoNetEmojiRegistry.RegisterAvatar(sid, GFX.Gui["miaonet/missing_avatar"]);
+                        RegisterAvatar(sid, GFX.Gui["miaonet/missing_avatar"], avatarConfig);
                     }
                 });
                 return;
