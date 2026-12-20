@@ -192,6 +192,8 @@ partial class MiaoNetContext
         }
         catch (Exception e)
         {
+            Logger.Error(LT.MiaoNetConnection, "Connection establishment failed.");
+            Logger.LogDetailed(e, LT.MiaoNetConnection);
             StatusComponent.ShowStatusMessage(DescribeEstablishFailure(e));
             EndGameConnection(connecting.Lifetime);
             return;
@@ -202,7 +204,14 @@ partial class MiaoNetContext
 
     private void CompleteSession(ConnectedState connected)
     {
-        StatusComponent.ShowStatusMessage(DescribeEnd(connected.Lifetime.Completion.Result));
+        ConnectionEnd end = connected.Lifetime.Completion.Result;
+        if (end.Kind == ConnectionEndKind.Error && end.Error is not null)
+        {
+            Logger.Error(LT.MiaoNetConnection, "Connection session failed.");
+            Logger.LogDetailed(end.Error, LT.MiaoNetConnection);
+        }
+
+        StatusComponent.ShowStatusMessage(DescribeEnd(end));
         EndGameConnection(connected.Lifetime);
     }
 
@@ -238,8 +247,9 @@ partial class MiaoNetContext
                             => ConnectionStatus.InvalidTokenData,
                         AuthenticationResultType.InternalServerError => ConnectionStatus.InternalServerError,
                         AuthenticationResultType.InvalidPlayerName => ConnectionStatus.InvalidPlayerName,
-                        AuthenticationResultType.Suspended => ConnectionStatus.Suspended,
-                        _ => connectionException.DeniedReason ?? ConnectionStatus.DisconnectedExceptionally,
+                        AuthenticationResultType.Suspended => ConnectionStatus.Suspended(connectionException.DeniedReason),
+                        AuthenticationResultType.AlreadyLoggedIn => ConnectionStatus.AlreadyLoggedIn,
+                        _ => ConnectionStatus.DisconnectedExceptionally,
                     },
                 ConnectionFailureKind.InvalidInitialData => ConnectionStatus.DisconnectedExceptionally,
                 ConnectionFailureKind.Unexpected => DescribeUnexpectedEstablishFailure(connectionException),
