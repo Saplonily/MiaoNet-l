@@ -1,7 +1,6 @@
 // Extend dash freeze frames while testing their remote presentation.
 // #define FREEZE_FRAME_TEST
 
-using System.Diagnostics;
 using System.Reflection;
 using FMOD.Studio;
 using MiaoNet.Shared;
@@ -163,12 +162,22 @@ public sealed class MiaoNetModule : EverestModule
     {
         foreach (var item in Settings.GetButtonBindings())
             InitializeButton(item);
+    }
 
-        static void InitializeButton(ButtonBinding buttonBinding)
-        {
-            buttonBinding.Button = new VirtualButton(buttonBinding.Binding, Input.Gamepad, 0.08f, 0.2f);
-            buttonBinding.Button.AutoConsumeBuffer = true;
-        }
+    private static void InitializeButton(ButtonBinding binding)
+    {
+        binding.Button?.Deregister();
+        binding.Button = new VirtualButton(binding.Binding, Input.Gamepad, 0.08f, 0.2f) { AutoConsumeBuffer = true };
+    }
+
+    internal void SaveEmotes(List<EmoteSettings> entries)
+    {
+        foreach (var entry in Settings.EmoteEntries)
+            entry.Button.Button?.Deregister();
+        Settings.EmoteEntries = entries;
+        foreach (var entry in entries)
+            InitializeButton(entry.Button);
+        SaveSettings();
     }
 
     public override void OnInputDeregister()
@@ -182,7 +191,7 @@ public sealed class MiaoNetModule : EverestModule
         base.LoadSettings();
         try
         {
-            LoadEmotes();
+            MigrateEmotesToSettings();
         }
         catch (Exception e)
         {
@@ -191,47 +200,19 @@ public sealed class MiaoNetModule : EverestModule
         }
     }
 
-    public override void SaveSettings()
+    private void MigrateEmotesToSettings()
     {
-        base.SaveSettings();
-        try
-        {
-            SaveEmotes();
-        }
-        catch (Exception e)
-        {
-            Logger.Error(LT.MiaoNet, "Error occurred while saving extra settings.");
-            Logger.LogDetailed(e);
-        }
-    }
-
-    public void LoadEmotes()
-    {
-        string path = GetEmotesFilePath();
-        if (!File.Exists(path))
+        string legacyPath = GetEmotesFilePath();
+        string[]? contents = File.Exists(legacyPath) ? File.ReadAllLines(legacyPath) : null;
+        if (!((MiaoNetModuleSettings)_Settings).MigrateEmotes(contents))
             return;
-        ((MiaoNetModuleSettings)_Settings).Emotes = new(File.ReadAllLines(path));
-    }
-
-    private void SaveEmotes()
-    {
-        File.WriteAllLines(GetEmotesFilePath(), ((MiaoNetModuleSettings)_Settings).Emotes);
+        base.SaveSettings();
+        if (contents is not null)
+            File.Delete(legacyPath);
     }
 
     private static string GetEmotesFilePath()
         => Path.Combine(Everest.PathSettings, "MiaoNet-Emotes.txt");
-
-    public void OpenEmotesFile()
-    {
-        string path = GetEmotesFilePath();
-        if (!File.Exists(path))
-            SaveEmotes();
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = path,
-            UseShellExecute = true
-        });
-    }
 
     private static void UpdateGhostHairs(Scene? scene)
     {
@@ -453,18 +434,18 @@ public sealed class MiaoNetModule : EverestModule
         });
     }
 
-    private static void Engine_UpdateAfter(On.Monocle.Engine.orig_Update orig, Engine self, GameTime gameTime)
-    {
-        orig(self, gameTime);
-        UpdateGhostHairs(Engine.Scene);
-    }
-
     private static void Engine_RenderCore(ILContext il)
     {
         ILCursor cur = new(il);
 
         cur.GotoNext(ins => ins.MatchRet());
         cur.EmitDelegate(static () => Instance.miaoNetContext?.Render());
+    }
+
+    private static void Engine_UpdateAfter(On.Monocle.Engine.orig_Update orig, Engine self, GameTime gameTime)
+    {
+        orig(self, gameTime);
+        UpdateGhostHairs(Engine.Scene);
     }
 
 #if FREEZE_FRAME_TEST
