@@ -37,17 +37,19 @@ public sealed class ClientState
 
     public PlayerPresenceMessage PlayerPresenceMessage { get; }
 
-    public bool ShowAvatar { get; }
     public int TickRate { get; internal set; }
     public float FrameInterval => 1f / TickRate;
+    public AvatarConfig AvatarConfig { get; }
+
+    public bool ShowAvatar => AvatarConfig.ShowAvatar;
 
     public event Action? SelfLocationChanged;
 
-    public ClientState(PacketClientInitial clientInitial, bool showAvatar)
+    public ClientState(PacketClientInitial clientInitial, AvatarConfig avatarConfig)
     {
         TickRate = clientInitial.TickRate;
         PlayerPresenceMessage = clientInitial.PlayerPresenceMessage;
-        ShowAvatar = showAvatar;
+        AvatarConfig = avatarConfig;
         players = new();
         channels = new();
         chatChannels = [.. clientInitial.ChatChannels];

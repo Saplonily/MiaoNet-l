@@ -64,6 +64,11 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
 
     public bool ShowAvatar { get; set; } = true;
 
+    public AvatarShape AvatarShape { get; set; } = AvatarShape.Rectangle;
+
+    public AvatarConfig GetAvatarConfig()
+        => new(ShowAvatar, AvatarShape);
+
     public bool ShowOwnName { get; set; } = true;
 
     public bool PlayerLight { get; set; } = false;

@@ -5,6 +5,7 @@ using MiaoNet.Shared;
 namespace MiaoNet.UnitTest;
 
 [TestClass]
+[DoNotParallelize]
 public sealed class ServerPlayerGlobalFlagPacketHandlerTests
 {
     [TestMethod]
