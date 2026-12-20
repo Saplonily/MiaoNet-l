@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace MiaoNet.UnitTest;
 
 [TestClass]
+[DoNotParallelize]
 public sealed class ServerPlayerFramePacketHandlerTests
 {
     [TestMethod]
