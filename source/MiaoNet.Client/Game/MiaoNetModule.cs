@@ -95,6 +95,7 @@ public sealed class MiaoNetModule : EverestModule
         {
             On.Celeste.PlayerSprite.ctor += PlayerSprite_ctor;
             On.Celeste.Player.Die += Player_Die;
+            On.Celeste.Holdable.Release += Holdable_Release;
         }
 
         SpeedrunToolCompat.Load();
@@ -134,6 +135,7 @@ public sealed class MiaoNetModule : EverestModule
         On.Celeste.Player.Play -= Player_Play;
         On.Celeste.TrailManager.Add_Vector2_Image_PlayerHair_Vector2_Color_int_float_bool_bool -= TrailManager_Add;
         On.Celeste.Player.Die -= Player_Die;
+        On.Celeste.Holdable.Release -= Holdable_Release;
         On.Celeste.PlayerCollider.Check -= PlayerCollider_Check;
         On.Celeste.Player.TransitionTo -= Player_TransitionTo;
         IL.Celeste.LanguageSelectUI.SetNextLanguage -= LanguageSelectUI_SetNextLanguage;
@@ -336,6 +338,15 @@ public sealed class MiaoNetModule : EverestModule
 
     public override void CreateModMenuSection(TextMenu menu, bool inGame, EventInstance snapshot)
         => MenuMiaoNetOptions.BuildMenu(menu, inGame);
+
+    private static void Holdable_Release(On.Celeste.Holdable.orig_Release orig, Holdable self, Vector2 force)
+    {
+        var holder = self.Holder;
+        orig(self, force);
+        var context = Instance.miaoNetContext;
+        if (holder is not null && context?.IsConnected == true && holder == holder.Scene?.Tracker.GetEntity<Player>())
+            context.MainComponent.TrackReleasedHoldable(self);
+    }
 
     private static void Engine_Update(ILContext il)
     {

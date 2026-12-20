@@ -68,6 +68,7 @@ public sealed partial class MainComponent : MiaoNetComponent
     {
         inFreezeFramesSent = false;
         pendingDashTrails.Clear();
+        released.Clear();
         foreach (var pair in ghosts)
             pair.Value.RemoveSelf();
         ghosts.Clear();
@@ -299,13 +300,17 @@ public sealed partial class MainComponent : MiaoNetComponent
         else
             selfState.HoldableInfo = new HoldableInfo();
 
+        selfState.DetachedHoldables = CaptureDetachedHoldables(player.Scene);
+        if (selfState.DetachedHoldables.Length > 0)
+            flags |= FFlags.HasDetachedHoldables;
+
         var stateDelta = new PlayerStateDelta(
             player.Position,
             player.Sprite.CurrentAnimationID,
             (ushort)player.Sprite.CurrentAnimationFrame,
             player.Sprite.Scale,
             flags, stateFlags
-        );
+        ) { DetachedHoldables = selfState.DetachedHoldables };
 
         if (stateDelta.DashesChange)
             stateDelta.Dashes = (byte)currentDashes;
@@ -329,7 +334,14 @@ public sealed partial class MainComponent : MiaoNetComponent
         Entity entity = holdable.Entity;
         Entity holder = holdable.Holder;
         Vector2 offset = entity.Position - holder.Position;
-        Vector2? offsetN = (previous.Type != HoldableType.None && previous.Offset == offset) ? null : offset;
+        HoldableType type = entity switch
+        {
+            Glider => HoldableType.Jelly,
+            TheoCrystal => HoldableType.Theo,
+            MiaoNetGhost => HoldableType.Player,
+            _ => HoldableType.None
+        };
+        Vector2? offsetN = previous.Type == type && previous.Offset == offset ? null : offset;
 
         if (entity is Glider jelly)
         {
@@ -340,18 +352,7 @@ public sealed partial class MainComponent : MiaoNetComponent
                 spr.Scale, spr.Rotation
             );
         }
-        else if (entity is TheoCrystal)
-        {
-            return new HoldableInfo(HoldableType.Theo, offsetN);
-        }
-        else if (entity is MiaoNetGhost)
-        {
-            return new HoldableInfo(HoldableType.Player, offsetN);
-        }
-        else
-        {
-            return new HoldableInfo(HoldableType.None, null);
-        }
+        return new HoldableInfo(type, type == HoldableType.None ? null : offsetN);
     }
 
     private static FollowerInfo[]? FetchFollowerInitialsIfNeeded(FollowerInfo[] previous, Entity leader, List<Follower> followers, int take)
@@ -475,6 +476,7 @@ public sealed partial class MainComponent : MiaoNetComponent
             PlayerSpriteMode = player.Sprite.Mode,
             FollowerInfos = FetchFollowerInitials(player.Leader.Entity, player.Leader.Followers, MaxFollowersCount),
             WindDirection = player.windDirection,
+            DetachedHoldables = CaptureDetachedHoldables(level),
             HoldableInfo = player.Holding is not null ? FetchHoldableInfo(player.Holding, new()) : new(),
             StateFlags = stateFlags
         };
@@ -594,8 +596,12 @@ public sealed partial class MainComponent : MiaoNetComponent
         if (Engine.Scene is not Level || !ghosts.TryGetValue(player.ID, out MiaoNetGhost? ghost))
             return;
 
-        ApplyPosition(ghost, frame.Position);
-        ghost.InterpolateFollowers(frame);
+        ghost.InterpolateDetachedHoldables(frame);
+        if (frame.InterpolatePlayer)
+        {
+            ApplyPosition(ghost, frame.Position);
+            ghost.InterpolateFollowers(frame);
+        }
     }
 
     private static void ApplyPosition(MiaoNetGhost ghost, Vector2 position)
@@ -638,6 +644,7 @@ public sealed partial class MainComponent : MiaoNetComponent
         {
             ghost.UpdateNoHoldable();
         }
+        ghost.UpdateDetachedHoldables(delta.DetachedHoldables);
         if (delta.HasFollowerInitials)
             ghost.OnFollowerInitials(delta.FollowerInitials);
         else if (delta.HasFollowerDeltas)
