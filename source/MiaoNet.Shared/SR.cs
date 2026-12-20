@@ -48,4 +48,8 @@ internal static class SR
         = "Invalid detached holdable ID or type.";
     public const string InvalidDetachedHoldableTransform
         = "Invalid detached holdable transform.";
+    public const string InvalidModShareResult = "Invalid mod share result.";
+    public const string InvalidModShareRecommendation = "Invalid mod share recommendation.";
+    public const string InvalidModInfoResult = "Invalid mod info result.";
+    public const string InvalidModInfoRecommendation = "Invalid mod info recommendation.";
 }

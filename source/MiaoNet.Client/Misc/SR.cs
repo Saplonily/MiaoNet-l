@@ -10,4 +10,6 @@ internal class SR
         = "AvatarManager was used before Everest finished initializing.";
     public const string CouldNotConnectToAllowedPublicAvatarHost
         = "Could not connect to an allowed public avatar host.";
+    public const string DependencyDownloaderUnavailable = "Everest dependency downloader API is unavailable.";
+    public const string ModOptionsMenuUnavailable = "Everest mod options menu API is unavailable.";
 }
