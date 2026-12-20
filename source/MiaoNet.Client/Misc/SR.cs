@@ -12,4 +12,7 @@ internal class SR
         = "Could not connect to an allowed public avatar host.";
     public const string DependencyDownloaderUnavailable = "Everest dependency downloader API is unavailable.";
     public const string ModOptionsMenuUnavailable = "Everest mod options menu API is unavailable.";
+    public const string EverestEmojiCacheClearMethodNotFound = "Could not find Everest method {0} on type {1}.";
+    public const string EverestEmojiPrivateFieldNotFound = "Could not find Everest private field {0} on type {1}.";
+    public const string EverestEmojiPrivateFieldIsNull = "Everest private field {0} on type {1} is null.";
 }
