@@ -160,7 +160,8 @@ public sealed class ServerPlayerRegistrationTests
             SChinese = new("加入", "离开", "欢迎")
         }),
         new TestOptionsMonitor<ChatChannelOptions>(new()),
-        new ServerPacketBroadcaster()
+        new ServerPacketBroadcaster(),
+        NullLogger<ServerPlayerRegistration>.Instance
     );
 
     private static ServerPlayer CreateRecipient(ServerChannel channel, int id, out RecordingEndpoint endpoint)

@@ -16,8 +16,13 @@ partial class MiaoNetContext
 
     private sealed class ConnectingState : ConnectionState
     {
-        public ConnectingState(MiaoNetSessionLifetime lifetime, AvatarConfig avatarConfig) : base(lifetime)
-            => AvatarConfig = avatarConfig;
+        public ConnectingState(MiaoNetSessionLifetime lifetime, AvatarConfig avatarConfig, ModProtocolSnapshot protocols) : base(lifetime)
+        {
+            AvatarConfig = avatarConfig;
+            Protocols = protocols;
+        }
+
+        public ModProtocolSnapshot Protocols { get; }
 
         public AvatarConfig AvatarConfig { get; }
         public ConnectionEstablishStage? DisplayedStage { get; set; }
@@ -56,6 +61,7 @@ partial class MiaoNetContext
 
         var settings = MiaoNetModule.Settings;
         var language = GameLanguage.GetLanguageCode(Dialog.Language.Id);
+        ModProtocolSnapshot protocols = network.CreateSnapshot();
 #if USE_CELEMIAO_AUTH
         string? authenticationCode = ClientRC.AuthenticationCode;
         byte[]? tokenData = settings.TokenData;
@@ -67,7 +73,7 @@ partial class MiaoNetContext
         byte[] authenticationData = authenticationCode is not null
             ? Encoding.UTF8.GetBytes(authenticationCode)
             : tokenData!.ToArray();
-        HandshakeData handshakeData = new("Celeste Mod dev", language, authenticationCode is not null, authenticationData, []);
+        HandshakeData handshakeData = new("Celeste Mod dev", language, authenticationCode is not null, authenticationData, protocols.Protocols);
 #else
         string? name = settings.Name;
         if (string.IsNullOrEmpty(name))
@@ -85,7 +91,7 @@ partial class MiaoNetContext
             ? settings.AvatarUrl ?? ""
             : $"mn_atlases://{settings.AvatarPortrait}";
         PlayerInfo playerInfo = new(-1, name, settings.Prefix ?? "", avatarUrl, color);
-        HandshakeData handshakeData = new("Celeste Mod dev", language, false, RefBinarySerialization.Serialize(playerInfo), []);
+        HandshakeData handshakeData = new("Celeste Mod dev", language, false, RefBinarySerialization.Serialize(playerInfo), protocols.Protocols);
 #endif
         ClientConnectionOptions options = new(
             TargetServer,
@@ -97,9 +103,20 @@ partial class MiaoNetContext
         );
         connectionState = new ConnectingState(
             MiaoNetSessionLifetime.Start(options),
-            settings.GetAvatarConfig()
+            settings.GetAvatarConfig(),
+            protocols
         );
         StatusComponent.ShowStatusMessage(ConnectionStatus.Connecting, true);
+    }
+
+    internal void OnProtocolsChanged()
+    {
+        pendingConnect = false;
+        if (connectionState is ConnectingState or ConnectedState)
+        {
+            StatusComponent.ShowStatusMessage(Dialog.Get("miaonet_connection_status_mods_changed"));
+            BeginDisconnect();
+        }
     }
 
     private void BeginDisconnect()
@@ -118,6 +135,7 @@ partial class MiaoNetContext
 
         List<CleanupStep> cleanupSteps =
         [
+            new("disconnect mod protocols", network.Disconnect),
             new("complete disconnected requests", requestAdapter.Disconnect),
             new("clear frame queues", frameBuffer.Clear),
         ];

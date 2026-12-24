@@ -3,6 +3,7 @@
 
 using System.Reflection;
 using FMOD.Studio;
+using MiaoNet.ClientShared;
 using MiaoNet.Shared;
 using Microsoft.Xna.Framework.Graphics;
 using Mono.Cecil.Cil;
@@ -30,7 +31,9 @@ public sealed class MiaoNetModule : EverestModule
     private static readonly DetourConfig RootBeforeAllConfig = new("MiaoNet.BeforeAll", before: ["*"]);
     private static ILHook? playerUpdateHook;
 
-    public MiaoNetContext MiaoNetContext => miaoNetContext ??= new();
+    public ModNetwork Network { get; }
+
+    public MiaoNetContext MiaoNetContext => miaoNetContext ??= new(Network);
 
     // TODO this is ugly
     public static Vector2? NextPlayerSpawnPosition { get; set; }
@@ -53,6 +56,11 @@ public sealed class MiaoNetModule : EverestModule
 
     public MiaoNetModule()
     {
+        Network = new(
+            () => miaoNetContext?.OnProtocolsChanged(),
+            exception => Logger.LogDetailed(exception, LT.MiaoNetNetMod),
+            message => Logger.Debug(LT.MiaoNetNetMod, message)
+        );
     }
 
     public override void Load()
@@ -66,6 +74,7 @@ public sealed class MiaoNetModule : EverestModule
         Logger.SetLogLevel(LT.MiaoNetRC, LogLevel.Verbose);
         Logger.SetLogLevel(LT.MiaoNetSync, LogLevel.Verbose);
         Logger.SetLogLevel(LT.MiaoNetConnection, LogLevel.Verbose);
+        Logger.SetLogLevel(LT.MiaoNetNetMod, LogLevel.Verbose);
         Logger.SetLogLevel(LT.MiaoNetPacketReading, LogLevel.Verbose);
         Logger.SetLogLevel(LT.MiaoNetEmoteComponent, LogLevel.Verbose);
         Logger.SetLogLevel(LT.MiaoNetEmoteData, LogLevel.Verbose);

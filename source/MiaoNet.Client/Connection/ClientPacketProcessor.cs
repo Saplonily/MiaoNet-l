@@ -25,6 +25,8 @@ internal sealed class ClientPacketProcessor
 
     public event Action<OnlinePlayer>? PlayerJoined;
     public event Action<OnlinePlayer>? PlayerLeft;
+    public event Action<OnlinePlayer, int[]>? PlayerProtocolsReceived;
+    public event Action<int, PacketModDelivery>? ModMessageReceived;
     public event PlayerNotificationHandler<PacketPlayerFrame>? PlayerFrameNotification;
     public event PlayerNotificationHandler<PacketPlayerDashTrail>? PlayerDashTrailNotification;
     public event PlayerNotificationHandler<PacketPlayerLocationChangedNotification>? PlayerLocationChanged;
@@ -58,6 +60,7 @@ internal sealed class ClientPacketProcessor
         r.Register<PacketPlayerJoined>(HandlePacket);
         r.Register<PacketPlayerLeft>(HandlePacket);
         r.Register<PacketTickRate>(HandlePacket);
+        r.Register<PacketModDelivery>((_, envelope, packet) => ModMessageReceived?.Invoke(envelope.SenderPlayerID, packet));
         r.Register<PacketPlayerFrame>(HandlePacket);
         r.Register<PacketPlayerDashTrail>(HandlePacket);
         r.Register<PacketPlayerLocationChangedNotification>(HandlePacket);
@@ -93,6 +96,7 @@ internal sealed class ClientPacketProcessor
     {
         var player = state.OnNewPlayerJoined(packet.ChannelID, packet.PlayerID, packet.PlayerInfo, PlayerGlobalFlags.None);
         PlayerJoined?.Invoke(player);
+        PlayerProtocolsReceived?.Invoke(player, packet.ProtocolIDs);
     }
 
     private void HandlePacket(ClientState state, PacketEnvelope envelope, PacketPlayerLeft packet)

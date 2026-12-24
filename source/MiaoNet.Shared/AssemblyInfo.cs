@@ -51,5 +51,8 @@ using MiaoNet.Shared;
     typeof(PacketModShareResponse),
     typeof(PacketModInfoRequest),
     typeof(PacketModInfoResponse),
-    typeof(PacketTickRate)
+    typeof(PacketTickRate),
+
+    typeof(PacketModSend),
+    typeof(PacketModDelivery)
 ])]

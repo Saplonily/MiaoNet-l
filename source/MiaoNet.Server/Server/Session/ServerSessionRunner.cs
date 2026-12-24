@@ -72,7 +72,8 @@ internal sealed class ServerSessionRunner
             playerRegistration.Register(
                 newPlayer,
                 handshakeResult.HandshakeData.LanguageCode,
-                lifecycle
+                lifecycle,
+                handshakeResult.HandshakeData.NetMods
             );
 
             await lifecycle.RunAsync(session.Start());
