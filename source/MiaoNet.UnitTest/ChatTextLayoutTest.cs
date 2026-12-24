@@ -47,4 +47,97 @@ public sealed class ChatTextLayoutTest
         Assert.AreEqual(@"A\n", run.Segment.Text);
         Assert.AreEqual(20f, layout.GetY(run, 0f));
     }
+
+    private static readonly Color DefaultColor = ChatText.CommonColors[15];
+
+    [TestMethod]
+    public void Layout_PreservesStyleAcrossAutomaticBreaks()
+    {
+        var text = new ChatText([
+            new(ChatTextStyle.Underscore, DefaultColor, "ab cd ef")
+        ]);
+        var layout = new ChatTextLayout(text, 1f, value => value.Length, 2f);
+
+        Assert.AreEqual(3f, layout.Height);
+        Assert.AreEqual("ab", layout.Runs[0].Segment.Text);
+        Assert.AreEqual("cd", layout.Runs[1].Segment.Text);
+        Assert.AreEqual("ef", layout.Runs[2].Segment.Text);
+        Assert.IsTrue(layout.Runs.All(s => s.Segment.Style == ChatTextStyle.Underscore));
+    }
+
+    [TestMethod]
+    public void Layout_BreaksOverlongWordByChar()
+    {
+        var text = new ChatText([
+            new(ChatTextStyle.None, DefaultColor, "abcdef")
+        ]);
+        var layout = new ChatTextLayout(text, 1f, value => value.Length, 2f);
+
+        Assert.AreEqual(3f, layout.Height);
+        Assert.AreEqual("ab", layout.Runs[0].Segment.Text);
+        Assert.AreEqual("cd", layout.Runs[1].Segment.Text);
+        Assert.AreEqual("ef", layout.Runs[2].Segment.Text);
+        Assert.AreEqual(2f, layout.Width);
+    }
+
+    [TestMethod]
+    public void Layout_UsesCharBoundariesForCombiningSequences()
+    {
+        const string combiningSequence = "a\u0301b";
+        var text = new ChatText([
+            new(ChatTextStyle.None, DefaultColor, combiningSequence)
+        ]);
+        var layout = new ChatTextLayout(text, 1f, value => value.Length, 1f);
+
+        Assert.AreEqual(3f, layout.Height);
+        CollectionAssert.AreEqual(new[] { "a", "\u0301", "b" }, layout.Runs.Select(run => run.Segment.Text).ToArray());
+    }
+
+    [TestMethod]
+    public void Layout_PreservesStyleAndColorAcrossSegments()
+    {
+        var red = new Color(255, 0, 0, 255);
+        var text = new ChatText([
+            new(ChatTextStyle.Underscore, red, "ab "),
+            new(ChatTextStyle.None, DefaultColor, "cd")
+        ]);
+        var layout = new ChatTextLayout(text, 1f, value => value.Length, 2f);
+
+        Assert.AreEqual(2f, layout.Height);
+        Assert.AreEqual("ab", layout.Runs[0].Segment.Text);
+        Assert.AreEqual("cd", layout.Runs[1].Segment.Text);
+        Assert.AreEqual(ChatTextStyle.Underscore, layout.Runs[0].Segment.Style);
+        Assert.AreEqual(red, layout.Runs[0].Segment.Color);
+        Assert.AreEqual(ChatTextStyle.None, layout.Runs[1].Segment.Style);
+        Assert.AreEqual(DefaultColor, layout.Runs[1].Segment.Color);
+    }
+
+    [TestMethod]
+    public void Layout_DropsLeadingAndOverflowingWhitespace()
+    {
+        var text = new ChatText([
+            new(ChatTextStyle.None, DefaultColor, "  ab cd  ")
+        ]);
+        var layout = new ChatTextLayout(text, 1f, value => value.Length, 2f);
+
+        Assert.AreEqual(2f, layout.Height);
+        Assert.AreEqual("ab", layout.Runs[0].Segment.Text);
+        Assert.AreEqual("cd", layout.Runs[1].Segment.Text);
+        Assert.IsLessThanOrEqualTo(2f, layout.Width);
+    }
+
+    [TestMethod]
+    public void Wrapping_KeepsWordsTogetherAcrossStyleChangesAndHonorsHardBreaks()
+    {
+        var text = new ChatText([
+            new(DefaultColor, "ab c"),
+            new(ChatTextStyle.Underscore, DefaultColor, "de\r"),
+            new(DefaultColor, "\n\nxy")
+        ]);
+        var layout = new ChatTextLayout(text, 1f, value => value.Length, 4f);
+
+        CollectionAssert.AreEqual(new[] { "ab", "c", "de", "xy" }, layout.Runs.Select(r => r.Segment.Text).ToArray());
+        CollectionAssert.AreEqual(new[] { 0, 1, 1, 3 }, layout.Runs.Select(r => r.Line).ToArray());
+        Assert.AreEqual(1f, layout.Runs[2].X);
+    }
 }

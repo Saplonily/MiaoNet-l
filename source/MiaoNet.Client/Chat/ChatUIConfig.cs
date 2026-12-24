@@ -6,15 +6,17 @@ internal sealed class ChatUIConfig
 
     public float Scale => settings.ChatUIScaleValue;
 
+    public float MessageWidth => (Engine.Width - 2 * ChatUILayout.Margin) * settings.ChatWidthValue;
+
     public float MessageYPadding => settings.ChatMessagePadding;
 
     public float BackgroundOpacity => settings.ChatBackgroundOpacityValue;
 
     public float TextOpacity => settings.ChatTextOpacityValue;
 
-    public float IdleHeight => settings.IdleChatHeightValue;
-
-    public float ActiveHeight => settings.ActiveChatHeightValue;
+    public ChatUILayout GetLayout(bool active)
+        => new(Engine.Height, Scale, MiaoNetFont.ENZhsLineHeight, active,
+            active ? settings.ActiveChatHeightValue : settings.IdleChatHeightValue);
 
     public float ShowDuration => settings.ChatDisplayDuration;
 
