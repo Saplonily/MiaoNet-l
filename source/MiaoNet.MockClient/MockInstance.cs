@@ -66,6 +66,7 @@ public sealed class MockInstance : IAsyncDisposable
 
         connection.TryQueuePacket(
             new PacketPlayerLocationChanged(
+                1,
                 location,
                 new PlayerState()
                 {
