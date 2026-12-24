@@ -12,6 +12,7 @@ internal sealed class AvatarLoader
 {
     public event Action<OnlinePlayer>? Loaded;
 
+    // Must be called on the main thread.
     public void Load(
         OnlinePlayer player,
         AvatarConfig avatarConfig,
@@ -19,7 +20,9 @@ internal sealed class AvatarLoader
     )
     {
         string sid = MiaoNetEmojiRegistry.GetAvatarEmojiId(player.ID);
-        postIfCurrent(() => RegisterAvatar(sid, GFX.Gui["miaonet/placeholder_avatar"], avatarConfig));
+        // Register synchronously before any message created in the same PlayerJoined dispatch
+        // caches a layout that would otherwise measure the literal emoji token.
+        RegisterAvatar(sid, GFX.Gui["miaonet/placeholder_avatar"], avatarConfig);
         _ = LoadAsync(sid, player, avatarConfig, postIfCurrent);
     }
 
