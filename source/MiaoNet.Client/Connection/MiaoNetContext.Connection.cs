@@ -1,4 +1,3 @@
-using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using MiaoNet.ClientShared;
 using MiaoNet.Shared;
@@ -30,34 +29,42 @@ partial class MiaoNetContext
 
     private sealed class ConnectedState : ConnectionState
     {
-        public ConnectedState(MiaoNetSessionLifetime lifetime, MiaoNetSession session, ClientState clientState)
+        public ConnectedState(
+            MiaoNetSessionLifetime lifetime,
+            MiaoNetSession session,
+            ClientState clientState,
+            ModProtocolSnapshot protocols
+        )
             : base(lifetime)
         {
             Session = session;
             ClientState = clientState;
+            Protocols = protocols;
         }
 
         public MiaoNetSession Session { get; }
         public ClientState ClientState { get; }
+        public ModProtocolSnapshot Protocols { get; }
     }
 
     private sealed class DisconnectingState : ConnectionState
     {
         public DisconnectingState(MiaoNetSessionLifetime lifetime) : base(lifetime) { }
+
+        public bool PendingConnect { get; set; }
     }
 
     private void RequestConnect()
     {
         if (connectionState is ConnectingState or ConnectedState)
             return;
-        if (connectionState is DisconnectingState)
+        if (connectionState is DisconnectingState disconnecting)
         {
             // The previous connection has not been fully released yet; remember the intent
             // so it can start right after the state becomes idle again.
-            pendingConnect = true;
+            disconnecting.PendingConnect = true;
             return;
         }
-        pendingConnect = false;
 
         var settings = MiaoNetModule.Settings;
         var language = GameLanguage.GetLanguageCode(Dialog.Language.Id);
@@ -111,7 +118,7 @@ partial class MiaoNetContext
 
     internal void OnProtocolsChanged()
     {
-        pendingConnect = false;
+        CancelPendingConnect();
         if (connectionState is ConnectingState or ConnectedState)
         {
             StatusComponent.ShowStatusMessage(Dialog.Get("miaonet_connection_status_mods_changed"));
@@ -128,11 +135,22 @@ partial class MiaoNetContext
         EndGameConnection(connectionState.Lifetime);
     }
 
+    private void CancelPendingConnect()
+    {
+        if (connectionState is DisconnectingState disconnecting)
+            disconnecting.PendingConnect = false;
+    }
+
     private void EndGameConnection(MiaoNetSessionLifetime lifetime)
     {
         // Callbacks may request a reconnect. Defer it until both game cleanup and network release finish.
         connectionState = new DisconnectingState(lifetime);
+        CleanupGameConnection();
+        TryCompleteDisconnect();
+    }
 
+    private void CleanupGameConnection()
+    {
         List<CleanupStep> cleanupSteps =
         [
             new("disconnect mod protocols", network.Disconnect),
@@ -151,7 +169,6 @@ partial class MiaoNetContext
         }
 
         hasComponentFocus = false;
-        TryCompleteDisconnect();
     }
 
     private void TryCompleteDisconnect()
@@ -161,11 +178,8 @@ partial class MiaoNetContext
 
         connectionState = null;
 
-        if (pendingConnect)
-        {
-            pendingConnect = false;
+        if (disconnecting.PendingConnect)
             Connect();
-        }
     }
 
     private void ObserveConnectionState()
@@ -194,19 +208,8 @@ partial class MiaoNetContext
             return;
 
         connecting.DisplayedStage = stage;
-        StatusComponent.ShowStatusMessage(DescribeEstablishProgress(stage.Value), true);
+        StatusComponent.ShowStatusMessage(ConnectionStatus.DescribeEstablishProgress(stage.Value), true);
     }
-
-    private static string DescribeEstablishProgress(ConnectionEstablishStage stage)
-        => stage switch
-        {
-            ConnectionEstablishStage.Tcp => ConnectionStatus.ConnectingTcp,
-            ConnectionEstablishStage.Tls => ConnectionStatus.ConnectingTls,
-            ConnectionEstablishStage.VersionCheck => ConnectionStatus.CheckingVersion,
-            ConnectionEstablishStage.Authenticating => ConnectionStatus.Authenticating,
-            ConnectionEstablishStage.Initializing => ConnectionStatus.WaitingInitialData,
-            _ => ConnectionStatus.Connecting,
-        };
 
     private void CompleteEstablish(ConnectingState connecting)
     {
@@ -219,93 +222,54 @@ partial class MiaoNetContext
         {
             Logger.Error(LT.MiaoNetConnection, "Connection establishment failed.");
             Logger.LogDetailed(e, LT.MiaoNetConnection);
-            StatusComponent.ShowStatusMessage(DescribeEstablishFailure(e));
+#if USE_CELEMIAO_AUTH
+            if (e is ConnectionException { AuthenticationResult: AuthenticationResultType.InvalidTokenData })
+                ClientRC.AuthenticationCode = null;
+#endif
+            StatusComponent.ShowStatusMessage(ConnectionStatus.DescribeEstablishFailure(e));
             EndGameConnection(connecting.Lifetime);
             return;
         }
 
-        OnInitialized(connecting, session);
+        PacketClientInitial packetClientInitial = session.Initial;
+        Logger.Info(LT.MiaoNetConnection, $"Server set client frame tick rate to {packetClientInitial.TickRate} Hz.");
+#if USE_CELEMIAO_AUTH
+        MiaoNetModule.Settings.LastName = packetClientInitial.SelfPlayerInfo.Name;
+        byte[]? refreshedAuthenticationData = session.HandshakeAck.AuthenticationData;
+        if (refreshedAuthenticationData is not null)
+        {
+            MiaoNetModule.Settings.TokenData = refreshedAuthenticationData;
+            Logger.Info(LT.MiaoNetConnection, "Server sent new auth data, accepted.");
+        }
+        ClientRC.AuthenticationCode = null;
+#endif
+        ConnectedState connected = new(
+            connecting.Lifetime,
+            session,
+            new ClientState(packetClientInitial, connecting.AvatarConfig),
+            connecting.Protocols
+        );
+        connectionState = connected;
+        OnEstablished(connected);
     }
 
     private void CompleteSession(ConnectedState connected)
     {
-        ConnectionEnd end = connected.Lifetime.Completion.Result;
+        ConnectionEndInfo end = connected.Lifetime.Completion.Result;
         if (end.Kind == ConnectionEndKind.Error && end.Error is not null)
         {
             Logger.Error(LT.MiaoNetConnection, "Connection session failed.");
             Logger.LogDetailed(end.Error, LT.MiaoNetConnection);
         }
-
-        StatusComponent.ShowStatusMessage(DescribeEnd(end));
-        EndGameConnection(connected.Lifetime);
-    }
-
-    private static string DescribeEnd(ConnectionEnd end)
-        => end.Kind switch
+        else if (end.Kind == ConnectionEndKind.RemoteDisconnect)
         {
-            ConnectionEndKind.RemoteDisconnect when end.RemoteReason is DisconnectReason.Kicked && end.Message is not null
-                => ConnectionStatus.Kicked(end.Message),
-            ConnectionEndKind.RemoteDisconnect when end.Message is not null
-                => end.Message,
-            ConnectionEndKind.RemoteDisconnect
-                => ConnectionStatus.Disconnected,
-            ConnectionEndKind.IdleTimeout
-                => ConnectionStatus.ConnectionIdleTimedOut,
-            ConnectionEndKind.ConnectionAborted
-                => ConnectionStatus.ConnectionAborted,
-            ConnectionEndKind.Error when end.Error is not null
-                => ConnectionStatus.DisconnectedWithReason(end.Error.Message),
-            _ => ConnectionStatus.Disconnected,
-        };
-
-    private static string DescribeEstablishFailure(Exception exception)
-    {
-        if (exception is ConnectionException connectionException)
-        {
-            return connectionException.FailureKind switch
-            {
-                ConnectionFailureKind.TimedOut => ConnectionStatus.ConnectionAttemptTimedOut,
-                ConnectionFailureKind.VersionMismatch when connectionException.RemoteVersion is not null
-                    => ConnectionStatus.VersionNotMatch(Connection.Version, connectionException.RemoteVersion),
-                ConnectionFailureKind.AuthenticationFailed
-                    => connectionException.AuthenticationResult switch
-                    {
-                        AuthenticationResultType.InvalidTokenData or AuthenticationResultType.LoginExpired
-                            => ConnectionStatus.InvalidTokenData,
-                        AuthenticationResultType.InternalServerError => ConnectionStatus.InternalServerError,
-                        AuthenticationResultType.InvalidPlayerName => ConnectionStatus.InvalidPlayerName,
-                        AuthenticationResultType.Suspended => ConnectionStatus.Suspended(connectionException.DeniedReason),
-                        AuthenticationResultType.AlreadyLoggedIn => ConnectionStatus.AlreadyLoggedIn,
-                        _ => ConnectionStatus.DisconnectedExceptionally,
-                    },
-                ConnectionFailureKind.InvalidInitialData => ConnectionStatus.DisconnectedExceptionally,
-                ConnectionFailureKind.Unexpected => DescribeUnexpectedEstablishFailure(connectionException),
-                _ => throw new ArgumentOutOfRangeException(nameof(connectionException.FailureKind)),
-            };
-        }
-
-        if (exception is MiaoSslException sslException)
-        {
-            if (sslException.X509ChainStatusFlags.HasFlag(X509ChainStatusFlags.RevocationStatusUnknown)
-                || sslException.X509ChainStatusFlags.HasFlag(X509ChainStatusFlags.OfflineRevocation))
-                return ConnectionStatus.ConnectionSslRevocationCheckFailed;
-
-            return ConnectionStatus.ConnectionSslError(
-                sslException.SslPolicyErrors,
-                sslException.X509ChainStatusFlags
+            Logger.Info(
+                LT.MiaoNetConnection,
+                $"Received a disconnect packet: reason {end.RemoteReason}, message \"{end.Message}\"."
             );
         }
 
-        return ConnectionStatus.DisconnectedWithReason(exception.Message);
+        StatusComponent.ShowStatusMessage(ConnectionStatus.DescribeEnd(end));
+        EndGameConnection(connected.Lifetime);
     }
-
-    private static string DescribeUnexpectedEstablishFailure(ConnectionException exception)
-        => exception.Stage switch
-        {
-            ConnectionEstablishStage.Tls when exception.InnerException is not null
-                => DescribeEstablishFailure(exception.InnerException),
-            ConnectionEstablishStage.Tcp
-                => ConnectionStatus.ConnectFailedWithReason(exception.Message),
-            _ => ConnectionStatus.DisconnectedExceptionally,
-        };
 }

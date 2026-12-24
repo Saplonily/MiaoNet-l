@@ -10,7 +10,6 @@ namespace Celeste.Mod.MiaoNet;
 public sealed partial class MiaoNetContext
 {
     private ConnectionState? connectionState;
-    private bool pendingConnect;
     private readonly ConcurrentQueue<Action> mainThreadQueue;
 
     private static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(10);
@@ -95,7 +94,7 @@ public sealed partial class MiaoNetContext
 
         mainThreadQueue = new();
         requestAdapter = new();
-        ClientRequestHandler requestHandler = new(this);
+        ClientRequestPacketHandler requestHandler = new(this);
         packetProcessor = new(frameBuffer, requestHandler);
         packetProcessor.PlayerJoined += LoadAvatarFor;
         componentHost = new(this);
@@ -104,9 +103,6 @@ public sealed partial class MiaoNetContext
         packetProcessor.ModMessageReceived += network.Receive;
         avatarLoader.Loaded += Companion.AvatarLoaded;
     }
-
-    public void QueueConnect()
-        => mainThreadQueue.Enqueue(new Action(Connect));
 
     public void QueueOnMainThread(Action action)
         => mainThreadQueue.Enqueue(action);
@@ -121,7 +117,7 @@ public sealed partial class MiaoNetContext
 
     public void Disconnect()
     {
-        pendingConnect = false;
+        CancelPendingConnect();
         DisconnectCore();
     }
 
@@ -141,7 +137,7 @@ public sealed partial class MiaoNetContext
 
     public void DisconnectByException(Exception exception)
     {
-        pendingConnect = false;
+        CancelPendingConnect();
         StatusComponent.ShowStatusMessage(ConnectionStatus.DisconnectedWithLocalReason(exception.Message));
         BeginDisconnect();
     }
@@ -193,26 +189,9 @@ public sealed partial class MiaoNetContext
         }
     }
 
-    private void OnInitialized(ConnectingState connecting, MiaoNetSession session)
+    private void OnEstablished(ConnectedState connected)
     {
-        PacketClientInitial packetClientInitial = session.Initial;
-        Logger.Info(LT.MiaoNetConnection, $"Server set client frame tick rate to {packetClientInitial.TickRate} Hz.");
-#if USE_CELEMIAO_AUTH
-        MiaoNetModule.Settings.LastName = packetClientInitial.SelfPlayerInfo.Name;
-        byte[]? refreshedAuthenticationData = session.HandshakeAck.AuthenticationData;
-        if (refreshedAuthenticationData is not null)
-        {
-            MiaoNetModule.Settings.TokenData = refreshedAuthenticationData;
-            Logger.Info(LT.MiaoNetConnection, "Server sent new auth data, accepted.");
-        }
-        ClientRC.AuthenticationCode = null;
-#endif
-        ConnectedState connected = new(
-            connecting.Lifetime,
-            session,
-            new ClientState(packetClientInitial, connecting.AvatarConfig)
-        );
-        connectionState = connected;
+        PacketClientInitial packetClientInitial = connected.Session.Initial;
         ClientInitialized?.Invoke(connected.ClientState);
         if (!ReferenceEquals(connectionState, connected))
             return;
@@ -227,7 +206,7 @@ public sealed partial class MiaoNetContext
         if (connected.ClientState.ShowAvatar)
             foreach (var player in connected.ClientState.AllPlayers)
                 LoadAvatarFor(player);
-        network.Connect(connecting.Protocols, packetClientInitial, connected.ClientState, session.TryQueuePacket);
+        network.Connect(connected.Protocols, packetClientInitial, connected.ClientState, connected.Session.TryQueuePacket);
     }
 
     private void LoadAvatarFor(OnlinePlayer player)
@@ -338,14 +317,15 @@ public sealed partial class MiaoNetContext
     /// </summary>
     public void Request<TResponse>(
         IPacketRequest<TResponse> request,
-        Action<RequestResult<TResponse>> onCompleted
+        Action<RequestResult<TResponse>> onCompleted,
+        TimeSpan? timeout = null
     ) where TResponse : IPacketResponse
     {
         SafeGuard.Assert(connectionState is ConnectedState);
         ConnectedState connected = (ConnectedState)connectionState;
         Task<RequestResult<TResponse>> task = connected.Session.RequestAsync(
             request,
-            DefaultRequestTimeout,
+            timeout ?? DefaultRequestTimeout,
             CancellationToken.None
         );
         requestAdapter.Track(

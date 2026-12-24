@@ -368,7 +368,7 @@ public sealed class ClientPacketProcessorTests
         OnlinePlayer remote = state.OnNewPlayerJoined(channelID, 2, new(2, "remote", "", "", Color.White), PlayerGlobalFlags.None);
         remote.Location = state.Self.Location;
         PlayerFrameBuffer buffer = new();
-        ClientPacketProcessor processor = new(buffer, new ClientRequestHandler());
+        ClientPacketProcessor processor = new(buffer, new ClientRequestPacketHandler());
         processor.Dispatch(state, new(default, new PacketPlayerLocationChangedResponse(
             state.LocalMapEpoch, [new(remote.ID, new(CreatePlayerState()))])));
         return (state, remote, buffer, processor);

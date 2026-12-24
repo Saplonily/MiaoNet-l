@@ -46,7 +46,7 @@ public sealed class MiaoNetSession
         sendChannel.Writer.TryComplete();
     }
 
-    internal void Finish(ConnectionEnd end)
+    internal void Finish(ConnectionEndInfo end)
     {
         receiveChannel.Writer.TryComplete();
         pendingRequests.FailAll(end);
@@ -114,15 +114,15 @@ public sealed class MiaoNetSession
         );
     }
 
-    internal async Task<ConnectionEnd> ServeAsync(TimeSpan idleTimeout, Task requestedClose)
+    internal async Task<ConnectionEndInfo> ServeAsync(TimeSpan idleTimeout, Task requestedClose)
     {
         using CancellationTokenSource cts = new();
-        Task<ConnectionEnd> reading = ReadLoopAsync(idleTimeout, cts.Token);
+        Task<ConnectionEndInfo> reading = ReadLoopAsync(idleTimeout, cts.Token);
         Task sending = SendPacketsLoopAsync(cts.Token);
         Task winner = await Task.WhenAny(reading, sending, requestedClose);
         StopAcceptingWork();
 
-        ConnectionEnd end;
+        ConnectionEndInfo end;
         try
         {
             await winner;
@@ -152,12 +152,12 @@ public sealed class MiaoNetSession
         return end;
     }
 
-    private static ConnectionEnd NormalizeEnd(ConnectionEnd end)
+    private static ConnectionEndInfo NormalizeEnd(ConnectionEndInfo end)
         => end.Kind == ConnectionEndKind.Error && end.Error is not null
             ? CreateErrorEnd(end.Error)
             : end;
 
-    private static ConnectionEnd CreateErrorEnd(Exception error)
+    private static ConnectionEndInfo CreateErrorEnd(Exception error)
     {
         SocketException? socketError = error as SocketException ?? error.InnerException as SocketException;
         return socketError?.SocketErrorCode is SocketError.ConnectionReset or SocketError.ConnectionAborted
@@ -165,9 +165,17 @@ public sealed class MiaoNetSession
             : new(ConnectionEndKind.Error, null, error);
     }
 
-    private async Task<ConnectionEnd> ReadLoopAsync(TimeSpan idleTimeout, CancellationToken token)
+    private async Task<ConnectionEndInfo> ReadLoopAsync(TimeSpan idleTimeout, CancellationToken token)
     {
         byte[] headerBuffer = new byte[Connection.PacketHeaderSize];
+#if PACKET_TRACING
+        System.Text.Json.JsonSerializerOptions jsonOptions = new()
+        {
+            IncludeFields = true,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All),
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+        };
+#endif
         while (true)
         {
             using CancellationTokenSource idleCts = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -189,6 +197,9 @@ public sealed class MiaoNetSession
                 return new(ConnectionEndKind.Closed, null, null);
 
             EnvelopedPacket frame = packet.Value;
+#if PACKET_TRACING
+            TracePacket(frame, jsonOptions);
+#endif
             if (frame.Envelope.IsResponse)
             {
                 ResponseMatch match = pendingRequests.TakeResponse(
@@ -226,4 +237,38 @@ public sealed class MiaoNetSession
             receiveChannel.Writer.TryWrite(frame);
         }
     }
+
+#if PACKET_TRACING
+    private static void TracePacket(EnvelopedPacket frame, System.Text.Json.JsonSerializerOptions jsonOptions)
+    {
+        IContextualPacket packet = frame.Packet;
+        string typeName = packet.GetType().ToString();
+        if (typeName.Contains("Frame", StringComparison.Ordinal)
+            || typeName.Contains("PingData", StringComparison.Ordinal)
+            || typeName.Contains("UpdateOnlineStatus", StringComparison.Ordinal)
+            || typeName.Contains("PlayedAudio", StringComparison.Ordinal)
+            || typeName.Contains("PacketPing", StringComparison.Ordinal))
+            return;
+
+        ConsoleColor foreground = Console.ForegroundColor;
+        try
+        {
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine($"== Type: {packet.GetType()} ==");
+            IFormatProvider culture = System.Globalization.CultureInfo.InvariantCulture;
+            if (frame.Envelope.Flags != PacketEnvelopeFlags.None)
+            {
+                string sender = frame.Envelope.HasSender ? frame.Envelope.SenderPlayerID.ToString(culture) : "-";
+                string request = frame.Envelope.HasRequestID ? frame.Envelope.RequestID.ToString(culture) : "-";
+                Console.WriteLine($"envelope: sender={sender}, request={request}");
+            }
+            Console.ForegroundColor = ConsoleColor.DarkGreen;
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize((object)packet, jsonOptions));
+        }
+        finally
+        {
+            Console.ForegroundColor = foreground;
+        }
+    }
+#endif
 }

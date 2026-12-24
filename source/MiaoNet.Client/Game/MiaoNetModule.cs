@@ -128,6 +128,7 @@ public sealed class MiaoNetModule : EverestModule
 
     public override void Unload()
     {
+        DelayedConnectComponent.CancelAll(Celeste.Instance);
         miaoNetContext?.Companion.Stop();
         miaoNetContext?.Disconnect();
         ClientRC.Stop();

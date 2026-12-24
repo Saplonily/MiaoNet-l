@@ -21,6 +21,7 @@ public sealed class AvatarCacheManager
     private readonly HttpClient httpClient;
     private readonly AvatarCacheManagerCallbacks callbacks;
     private readonly Func<TimeSpan, CancellationToken, Task> delayAsync;
+    private readonly Task cacheMigration;
     private readonly ConcurrentDictionary<Uri, Task<string>> runningFetches = new();
 
     public AvatarCacheManager(
@@ -33,7 +34,7 @@ public sealed class AvatarCacheManager
         this.httpClient = httpClient;
         this.callbacks = callbacks;
         delayAsync = callbacks.DelayAsync ?? Task.Delay;
-        MigrateLegacyCache();
+        cacheMigration = Task.Run(MigrateLegacyCache);
     }
 
     public Task<string> GetAsync(Uri uri)
@@ -57,6 +58,8 @@ public sealed class AvatarCacheManager
     {
         try
         {
+            // Even after migration, a cache hit can perform all its file I/O synchronously.
+            await cacheMigration.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
             completion.SetResult(await FetchAsync(uri));
         }
         catch (Exception e)
