@@ -63,6 +63,6 @@ internal sealed class EmotePreview : EditorControl
             alpha = 1f - exit;
             scale = 1f - 0.25f * exit;
         }
-        GhostEmote.DrawAt(stage.EmotePosition(ui), baked?.Sample(time), text, 1f, MiaoNetModule.Settings.EmoteOpacityValue, scale, alpha, clamp: false);
+        GhostEmote.DrawAt(stage.EmotePosition(ui), baked?.Sample(time), ChatText.Create(text, Color.White, ChatTextStyle.Outline), 1f, MiaoNetModule.Settings.EmoteOpacityValue, scale, alpha, clamp: false);
     }
 }

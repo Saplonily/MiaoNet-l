@@ -14,7 +14,7 @@ public sealed class GhostEmote : MiaoNetHudEntity
     private readonly Entity target;
 
     private readonly BakedEmoteData? emote;
-    private readonly string? text;
+    private readonly ChatText? text;
 
     public override Vector2 HudCenter => SceneAs<Level>().WorldToScreen(target.Center - Vector2.UnitY * HeightAboveFeet);
 
@@ -34,7 +34,7 @@ public sealed class GhostEmote : MiaoNetHudEntity
     public GhostEmote(Entity target, string text, bool isOnSelf)
         : this(target, isOnSelf)
     {
-        this.text = text;
+        this.text = ChatText.Create(text, Color.White, ChatTextStyle.Outline);
     }
 
     public override void Update()
@@ -87,7 +87,7 @@ public sealed class GhostEmote : MiaoNetHudEntity
         DrawAt(position, emote?.Sample(timer), text, baseScale, baseAlpha, popupScale, popupAlpha);
     }
 
-    internal static void DrawAt(Vector2 position, MTexture? texture, string? text, float baseScale, float baseAlpha, float popupScale, float popupAlpha, bool clamp = true)
+    internal static void DrawAt(Vector2 position, MTexture? texture, ChatText? text, float baseScale, float baseAlpha, float popupScale, float popupAlpha, bool clamp = true)
     {
         const float Margin = 8f;
         if (texture is not null)
@@ -103,14 +103,14 @@ public sealed class GhostEmote : MiaoNetHudEntity
         else
         {
             SafeGuard.Assert(text is not null);
-            Vector2 size = MiaoNetFont.Measure(text);
+            Vector2 size = new(MiaoNetFont.Measure(text), MiaoNetFont.ENZhsLineHeight);
             float scale = baseScale * Math.Max(
                 Math.Min(1f, FixedSize * 4f / size.X), // for longer text
                 (FixedSize / Math.Max(size.X, size.Y)) // for shorter text
             );
             if (clamp)
                 position = ScreenClamper.ClampIntoScreen(position, size * popupScale * scale, new Vector2(0.5f, 1f), Margin);
-            MiaoNetFont.DrawOutlineBottomCentered(text, position, Vector2.One * popupScale * scale, Color.White * baseAlpha * popupAlpha);
+            MiaoNetFont.Draw(text, position, new Vector2(0.5f, 1f), Vector2.One * popupScale * scale, baseAlpha * popupAlpha);
         }
     }
 }
