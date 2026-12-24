@@ -61,6 +61,11 @@ public sealed partial class MiaoNetContext
 
     public bool HasConnection => connectionState is ConnectedState;
 
+    public bool NeedsBackdropBlur =>
+        HasConnection &&
+        MiaoNetModule.Settings.BlurredBackground &&
+        (ChatComponent.NeedsBackdropBlur || PlayerListComponent.Active);
+
     public bool IsConnecting => connectionState is ConnectingState;
 
     public bool IsConnected => connectionState is ConnectedState;
@@ -157,6 +162,7 @@ public sealed partial class MiaoNetContext
             requestAdapter.Update();
 
             StatusComponent.Update();
+            ChatComponent.UpdateBackdrop();
 
             if (connectionState is not ConnectedState connected)
                 return;
@@ -234,9 +240,12 @@ public sealed partial class MiaoNetContext
 
     public void Render()
     {
+        bool backdropApplied = MiaoNetBlur.EndFrame(this);
         BeginRender();
         try
         {
+            if (!backdropApplied)
+                ChatComponent.RenderBackdrop();
             if (HasConnection)
                 componentHost.RenderConnected();
             componentHost.RenderStatus();

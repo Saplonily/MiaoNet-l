@@ -6,6 +6,8 @@ internal sealed class PlayerListConfig
 
     public float Scale => settings.PlayerListUIScaleValue;
 
+    public float BackgroundOpacity => settings.PlayerListBackgroundOpacityValue;
+
     public ClipType MapNameClipType => settings.PlayerListMapNameClipType;
 
     public PlayerListConfig(MiaoNetModuleSettings settings)

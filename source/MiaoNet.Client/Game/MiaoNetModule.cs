@@ -94,6 +94,7 @@ public sealed class MiaoNetModule : EverestModule
             On.Monocle.Engine.OnSceneTransition += Engine_OnSceneTransition;
             playerUpdateHook = new(typeof(Player).GetMethod("orig_Update")!, Player_orig_Update);
             SpriteIDTracker.Load();
+            MiaoNetBlur.Load();
             IL.Celeste.Leader.GainFollower += Leader_GainFollower;
             On.Celeste.Overworld.Begin += Overworld_Begin;
             InstallModShareRootMenuHook();
@@ -146,6 +147,7 @@ public sealed class MiaoNetModule : EverestModule
         playerUpdateHook?.Dispose();
         playerUpdateHook = null;
         SpriteIDTracker.Unload();
+        MiaoNetBlur.Unload();
         IL.Celeste.Leader.GainFollower -= Leader_GainFollower;
         On.Celeste.Overworld.Begin -= Overworld_Begin;
         ouiModOptionsCreateMenuHook?.Dispose();
@@ -466,6 +468,8 @@ public sealed class MiaoNetModule : EverestModule
     private static void Engine_RenderCore(ILContext il)
     {
         ILCursor cur = new(il);
+
+        cur.EmitDelegate(static () => MiaoNetBlur.BeginFrame(Instance.miaoNetContext));
 
         cur.GotoNext(ins => ins.MatchRet());
         cur.EmitDelegate(static () => Instance.miaoNetContext?.Render());
