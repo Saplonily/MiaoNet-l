@@ -44,6 +44,8 @@ public sealed class ClientState : IModPlayerDirectory
 
     public bool ShowAvatar => AvatarConfig.ShowAvatar;
 
+    public string JoinMessage { get; }
+
     public event Action? SelfLocationChanged;
 
     public ClientState(PacketClientInitial clientInitial, AvatarConfig avatarConfig)
@@ -51,6 +53,7 @@ public sealed class ClientState : IModPlayerDirectory
         TickRate = clientInitial.TickRate;
         PlayerPresenceMessage = clientInitial.PlayerPresenceMessage;
         AvatarConfig = avatarConfig;
+        JoinMessage = clientInitial.JoinMessage;
         players = new();
         channels = new();
         chatChannels = [.. clientInitial.ChatChannels];

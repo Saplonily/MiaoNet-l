@@ -274,7 +274,10 @@ public sealed partial class ChatComponent : MiaoNetComponent
         => messages.AddLocalChat(message);
 
     public void OnSentPrivateMessage(DateTime dateTime, OnlinePlayer other, string text)
-        => messages.AddChatMessage(dateTime, ChatMessageFactory.CreateSentPrivateMessage(ClientState, other, text), null);
+    {
+        context.Companion.SentPrivateMessage(dateTime, other, text);
+        messages.AddChatMessage(dateTime, ChatMessageFactory.CreateSentPrivateMessage(ClientState, other, text), null);
+    }
 
     public void ClearChat()
         => messages.CleanHistory();

@@ -228,7 +228,14 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
     public bool OldInteractionBehavior { get; set; }
 
     [YamlIgnore]
-    public bool LiveMode { get; set; }
+    public LiveModeOption LiveModeSetting
+    {
+        get;
+        set { field = value; NotifySettingsChanged(SettingsCategory.LiveMode); }
+    }
+
+    [YamlIgnore]
+    public bool LiveMode => LiveModeSetting == LiveModeOption.On;
 
     [YamlIgnore]
     public bool Fireworks { get; set; } = true;

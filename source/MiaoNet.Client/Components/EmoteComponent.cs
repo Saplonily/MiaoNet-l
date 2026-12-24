@@ -102,6 +102,7 @@ public sealed class EmoteComponent : MiaoNetComponent
         if (IsLiveMode)
             return;
         context.QueuePacket(new PacketEmote(emote));
+        context.Companion.Emote(ClientState.Self, emote);
         AddGhostEmote(self, emote, isOnSelf: true);
     }
 
@@ -110,6 +111,7 @@ public sealed class EmoteComponent : MiaoNetComponent
         if (IsLiveMode)
             return;
         context.QueuePacket(new PacketEmoteText(emoteText));
+        context.Companion.EmoteText(ClientState.Self, emoteText);
         AddGhostEmote(self, emoteText, isOnSelf: true);
     }
 

@@ -190,13 +190,20 @@ internal sealed class OobeMenuFactory
                 menu.Add(new TextMenu.SubHeader(Dialog.Clean("miaonet_oobe_livemode_desc"), false));
                 menu.Add(new TextMenu.SubHeader(""));
 
-#if USE_CELEMIAO_AUTH || DEBUG
-                var liveMode = new TextMenu.OnOff(
-                    Dialog.Get("miaonet_options_live_mode"), settings.LiveMode
-                ).Change(v => settings.LiveMode = v);
+                var context = MiaoNetModule.Instance.MiaoNetContext;
+                var openWeb = new TextMenu.Button(Dialog.Get("miaonet_options_open_web")).Pressed(context.Companion.Open);
+                openWeb.Disabled = settings.LiveModeSetting == LiveModeOption.Off;
+                var liveMode = new TextMenu.Option<LiveModeOption>(Dialog.Get("miaonet_options_live_mode"));
+                foreach (LiveModeOption mode in Enum.GetValues<LiveModeOption>())
+                    liveMode.Add(Dialog.Get($"miaonet_options_live_mode_{mode}"), mode, mode == settings.LiveModeSetting);
+                liveMode.Change(mode =>
+                {
+                    settings.LiveModeSetting = mode;
+                    openWeb.Disabled = mode == LiveModeOption.Off;
+                });
                 menu.Add(liveMode);
                 liveMode.AddDescription(menu, Dialog.Clean("miaonet_options_live_mode_tip"));
-#endif
+                menu.Add(openWeb);
 
                 AddNavigation(menu, step);
                 break;

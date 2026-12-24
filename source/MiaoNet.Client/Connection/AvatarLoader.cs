@@ -10,28 +10,30 @@ namespace Celeste.Mod.MiaoNet;
 /// </summary>
 internal sealed class AvatarLoader
 {
+    public event Action<OnlinePlayer>? Loaded;
+
     public void Load(
-        int playerID,
-        PlayerInfo playerInfo,
+        OnlinePlayer player,
         AvatarConfig avatarConfig,
         Action<Action> postIfCurrent
     )
     {
-        string sid = MiaoNetEmojiRegistry.GetAvatarEmojiId(playerID);
+        string sid = MiaoNetEmojiRegistry.GetAvatarEmojiId(player.ID);
         postIfCurrent(() => RegisterAvatar(sid, GFX.Gui["miaonet/placeholder_avatar"], avatarConfig));
-        _ = LoadAsync(sid, playerID, playerInfo, avatarConfig, postIfCurrent);
+        _ = LoadAsync(sid, player, avatarConfig, postIfCurrent);
     }
 
     public static void Unload() => MiaoNetEmojiRegistry.UnregisterAvatars();
 
-    private static async Task LoadAsync(
+    private async Task LoadAsync(
         string sid,
-        int playerID,
-        PlayerInfo playerInfo,
+        OnlinePlayer player,
         AvatarConfig avatarConfig,
         Action<Action> postIfCurrent
     )
     {
+        PlayerInfo playerInfo = player.Info;
+        int playerID = player.ID;
         try
         {
             if (string.IsNullOrEmpty(playerInfo.AvatarUrl))
@@ -48,7 +50,11 @@ internal sealed class AvatarLoader
                 postIfCurrent(() =>
                 {
                     if (GFX.Portraits.Has(portraitPath))
+                    {
                         RegisterAvatar(sid, GFX.Portraits[portraitPath], avatarConfig);
+                        player.AvatarPortraitPath = portraitPath;
+                        Loaded?.Invoke(player);
+                    }
                     else
                     {
                         Logger.Warn(LT.MiaoNetAvatar, $"Portrait texture \"{portraitPath}\" does not exist for player {playerInfo.DisplayName}.");
@@ -76,6 +82,8 @@ internal sealed class AvatarLoader
                     avatarTexture = VirtualContent.CreateTexture(avatarPath);
                     RegisterAvatar(sid, new MTexture(avatarTexture), avatarConfig, avatarTexture);
                     avatarTexture = null;
+                    player.AvatarPath = avatarPath;
+                    Loaded?.Invoke(player);
                 }
                 catch (Exception e)
                 {
