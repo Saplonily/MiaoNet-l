@@ -24,7 +24,7 @@ public abstract class MiaoNetGhostEntity : MiaoNetEntity
             return;
 
         EventDescription eventDescription = Audio.GetEventDescription(@event);
-        if (eventDescription is null)
+        if (!eventDescription.isValid())
             return;
 
         eventDescription.is3D(out var is3D);
@@ -35,7 +35,7 @@ public abstract class MiaoNetGhostEntity : MiaoNetEntity
 
         eventDescription.createInstance(out var instance);
 
-        if (instance is null)
+        if (!instance.isValid())
             return;
 
         if (is3D)
@@ -45,7 +45,7 @@ public abstract class MiaoNetGhostEntity : MiaoNetEntity
         instance.setVolume(volume);
 
         if (param is not null)
-            instance.setParameterValue(param, paramValue);
+            instance.setParameterByName(param, paramValue);
 
         instance.start();
         instance.release();

@@ -8,18 +8,11 @@ public static class SpriteIDTracker
 
     public static void Load()
     {
-        On.Monocle.SpriteBank.Create += SpriteBank_Create;
-        On.Monocle.SpriteBank.CreateOn += SpriteBank_CreateOn;
+        MiaoNetModule.HookMethod<SpriteBank>(nameof(SpriteBank.Create), SpriteBank_Create);
+        MiaoNetModule.HookMethod<SpriteBank>(nameof(SpriteBank.CreateOn), SpriteBank_CreateOn);
     }
 
-    public static void Unload()
-    {
-        On.Monocle.SpriteBank.Create -= SpriteBank_Create;
-        On.Monocle.SpriteBank.CreateOn -= SpriteBank_CreateOn;
-        table.Clear();
-    }
-
-    private static Sprite SpriteBank_Create(On.Monocle.SpriteBank.orig_Create orig, SpriteBank self, string id)
+    private static Sprite SpriteBank_Create(Func<SpriteBank, string, Sprite> orig, SpriteBank self, string id)
     {
         Sprite sprite = orig(self, id);
         table.AddOrUpdate(sprite, id);
@@ -27,7 +20,7 @@ public static class SpriteIDTracker
     }
 
     private static Sprite SpriteBank_CreateOn(
-        On.Monocle.SpriteBank.orig_CreateOn orig,
+        Func<SpriteBank, Sprite, string, Sprite> orig,
         SpriteBank self, Sprite sprite, string id
     )
     {

@@ -29,17 +29,9 @@ internal static class GradientNameRenderer
             return false;
 
         scale *= baseSize / font.Size;
-        Vector2 start = position - font.Measure(name.FullText) * justify * scale;
+        Vector2 start = position - font.Measure(name.Text) * justify * scale;
         Color tint = Color.White * alpha;
         Color edge = Color.Black * (alpha * alpha * alpha);
-        if (name.Avatar.Length != 0)
-        {
-            if (outline)
-                font.DrawOutline(name.Avatar, start, Vector2.Zero, scale, tint, 2f, edge);
-            else
-                font.Draw(name.Avatar, start, Vector2.Zero, scale, tint);
-            start.X += font.Measure(name.Avatar).X * scale.X;
-        }
 
         Vector2 topLeft = start + label.Offset * scale;
         if (outline && !font.Outline)

@@ -6,5 +6,5 @@ public static class MiaoNetTag
 
     public static readonly int Normal = Base;
 
-    public static readonly int Hud = Base | TagsExt.SubHUD;
+    public static readonly int Hud = Base | Tags.HUD;
 }

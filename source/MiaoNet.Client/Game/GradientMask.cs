@@ -38,7 +38,7 @@ internal sealed class GradientMask : IDisposable
         Rectangle bounds = default;
         int x = 0;
         PixelFontCharacter? previous = null;
-        foreach (var rune in Emoji.Apply(text).EnumerateRunes())
+        foreach (var rune in text.EnumerateRunes())
         {
             if (previous is not null && previous.Kerning.TryGetValue(rune.Value, out int kerning))
                 x += kerning;
@@ -55,8 +55,7 @@ internal sealed class GradientMask : IDisposable
                 continue;
 
             var rect = new Rectangle((int)MathF.Floor(position.X), (int)MathF.Floor(position.Y),
-                (int)MathF.Ceiling(texture.ClipRect.Width * texture.ScaleFix),
-                (int)MathF.Ceiling(texture.ClipRect.Height * texture.ScaleFix));
+                texture.ClipRect.Width, texture.ClipRect.Height);
             bounds = glyphs.Count == 0 ? rect : Rectangle.Union(bounds, rect);
             glyphs.Add((texture, position));
         }
@@ -89,8 +88,7 @@ internal sealed class GradientMask : IDisposable
                 DepthStencilState.None, RasterizerState.CullNone);
             foreach (var (texture, pos) in glyphs)
             {
-                batch.Draw(texture.Texture.Texture_Safe, pos - offset, texture.ClipRect, Color.White,
-                    0f, Vector2.Zero, texture.ScaleFix, SpriteEffects.None, 0f);
+                batch.Draw(texture.Texture.Texture, pos - offset, texture.ClipRect, Color.White);
             }
             batch.End();
             batch.Begin(SpriteSortMode.Deferred, tint, SamplerState.PointClamp,

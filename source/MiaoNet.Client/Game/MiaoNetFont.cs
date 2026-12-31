@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Celeste.Mod.ChatInputBox;
 
@@ -8,8 +7,6 @@ public static class MiaoNetFont
 {
     private const MethodImplOptions MioAI = MethodImplOptions.AggressiveInlining;
 
-    // use en font first, if not found, then fallback to zhs font
-    // will everest support pixel font fallbacking?
     public static PixelFont ENZhsFont { get; }
 
     public static float ENZhsBaseSize { get; }
@@ -20,24 +17,16 @@ public static class MiaoNetFont
 
     static MiaoNetFont()
     {
-        // don't trigger cctor call too early...
-        if (Dialog.Languages is { Count: 0 })
-            throw new InvalidOperationException();
-
-        // we also prevent the game from unloading schinese font textures
-        // see MiaoNetModule.LanguageSelectUI_SetNextLanguage
         Language langEN = Dialog.Languages["english"];
         Language langZhs = Dialog.Languages["schinese"];
-        Fonts.Load(langZhs.FontFace); // schinese is not always loaded
         ENZhsBaseSize = langEN.FontFaceSize;
-        PixelFont font = SimpleMergeFont(langEN.Font, langZhs.Font);
-        ENZhsFont = font;
+        ENZhsFont = SimpleMergeFont(langEN.Font, Fonts.Load(langZhs.FontFace));
     }
 
     private static PixelFont SimpleMergeFont(PixelFont first, PixelFont second)
     {
         PixelFont font = new("MiaoNetFont");
-        font.managedTextures = first.managedTextures.Union(second.managedTextures).ToList();
+        // The game owns both sets of textures; keep the Chinese face loaded across language changes.
         foreach (var size in second.Sizes)
         {
             PixelFontSize sizeClone = new()
@@ -60,14 +49,69 @@ public static class MiaoNetFont
         return font;
     }
 
-    // we just want to make these methods like macros instead of methods
-    // so mark them with AggressiveInlining
+    private const char FirstAvatar = '\uE000';
+    private const char LastAvatar = '\uF8FF';
+    private const float AvatarSize = 64f;
+    private static readonly Dictionary<int, string> avatarText = new();
+    private static readonly List<MTexture> avatars = [];
 
-    [MethodImpl(MioAI)]
+    public static string GetAvatarText(int playerID)
+    {
+        if (avatarText.TryGetValue(playerID, out string? text))
+            return text;
+        if (avatars.Count > LastAvatar - FirstAvatar)
+            return string.Empty;
+
+        // Reserve the same width before and after the download, including in cached chat lines.
+        text = ((char)(FirstAvatar + avatars.Count)).ToString();
+        avatarText.Add(playerID, text);
+        avatars.Add(GFX.Gui["miaonet/default_avatar"]);
+        return text;
+    }
+
+    public static void SetAvatar(int playerID, MTexture texture)
+    {
+        string text = GetAvatarText(playerID);
+        if (text.Length == 0)
+        {
+            ReleaseAvatar(texture);
+            return;
+        }
+        int index = text[0] - FirstAvatar;
+        if (avatars[index] != texture)
+        {
+            ReleaseAvatar(avatars[index]);
+            avatars[index] = texture;
+        }
+    }
+
+    public static void ClearAvatars()
+    {
+        foreach (var texture in avatars)
+            ReleaseAvatar(texture);
+        avatars.Clear();
+        avatarText.Clear();
+    }
+
+    private static void ReleaseAvatar(MTexture texture)
+    {
+        if (!GFX.Gui.Sources.Contains(texture.Texture))
+            texture.Unload();
+    }
+
+    private static int FindAvatar(ReadOnlySpan<char> text)
+        => avatars.Count == 0 ? -1 : text.IndexOfAnyInRange(FirstAvatar, (char)(FirstAvatar + avatars.Count - 1));
+
+    private static void DrawAvatar(char token, Vector2 position, Vector2 scale, float alpha)
+    {
+        var texture = avatars[token - FirstAvatar];
+        Vector2 center = position + new Vector2(AvatarSize, ENZhsLineHeight) * scale * 0.5f;
+        texture.DrawCentered(center, Color.White * alpha, scale * (AvatarSize / Math.Max(texture.Width, texture.Height)));
+    }
+
     public static void Draw(string text, Vector2 position, Vector2 justify, Vector2 scale, Color color)
-        => ENZhsFont.Draw(ENZhsBaseSize, text, position, justify, scale, color);
+        => DrawOutline(text, position, justify, scale, color, 0f, Color.Transparent);
 
-    [MethodImpl(MioAI)]
     public static void DrawOutline(
         string text, Vector2 position,
         Vector2 justify, Vector2 scale,
@@ -75,9 +119,42 @@ public static class MiaoNetFont
         float stroke, Color strokeColor
     )
     {
-        float alpha = (color.A / 255f);
-        alpha = MathF.Pow(alpha, 3f);
-        ENZhsFont.DrawOutline(ENZhsBaseSize, text, position, justify, scale, color, stroke, strokeColor * alpha);
+        float alpha = color.A / 255f;
+        int index = FindAvatar(text);
+        if (index < 0)
+        {
+            ENZhsFont.DrawOutline(ENZhsBaseSize, text, position, justify, scale, color, stroke, strokeColor * (alpha * alpha * alpha));
+            return;
+        }
+        if (text.Contains('\n', StringComparison.Ordinal))
+        {
+            position.Y -= ENZhsFontSize.HeightOf(text) * justify.Y * scale.Y;
+            foreach (string line in text.Split('\n'))
+            {
+                DrawOutline(line, position, new(justify.X, 0f), scale, color, stroke, strokeColor);
+                position.Y += ENZhsLineHeight * scale.Y;
+            }
+            return;
+        }
+        if (justify != Vector2.Zero)
+            position -= Measure(text) * justify * scale;
+        int start = 0;
+        while (index >= 0)
+        {
+            int end = start + index;
+            if (end != start)
+            {
+                string run = text[start..end];
+                DrawOutline(run, position, Vector2.Zero, scale, color, stroke, strokeColor);
+                position.X += Measure(run).X * scale.X;
+            }
+            DrawAvatar(text[end], position, scale, alpha);
+            position.X += AvatarSize * scale.X;
+            start = end + 1;
+            index = FindAvatar(text.AsSpan(start));
+        }
+        if (start < text.Length)
+            DrawOutline(text[start..], position, Vector2.Zero, scale, color, stroke, strokeColor);
     }
 
     [MethodImpl(MioAI)]
@@ -86,15 +163,7 @@ public static class MiaoNetFont
         Vector2 justify, Vector2 scale,
         Color color
     )
-    {
-        float alpha = (color.A / 255f);
-        alpha = MathF.Pow(alpha, 3f);
-        ENZhsFont.DrawOutline(
-            ENZhsBaseSize, text, position,
-            justify, scale, color,
-            2f, Color.Black * alpha
-        );
-    }
+        => DrawOutline(text, position, justify, scale, color, 2f, Color.Black);
 
     [MethodImpl(MioAI)]
     public static void DrawOutline(string text, Vector2 position, Color color)
@@ -104,9 +173,24 @@ public static class MiaoNetFont
     public static void DrawOutlineBottomCentered(string text, Vector2 position, Vector2 scale, Color color)
         => DrawOutline(text, position, new Vector2(0.5f, 1.0f), scale, color);
 
-    [MethodImpl(MioAI)]
     public static Vector2 Measure(string text)
-        => ENZhsFontSize.Measure(text);
+    {
+        int index = FindAvatar(text);
+        if (index < 0)
+            return ENZhsFontSize.Measure(text);
+        if (text.Contains('\n', StringComparison.Ordinal))
+            return new(text.Split('\n').Max(line => Measure(line).X), ENZhsFontSize.HeightOf(text));
+
+        Vector2 size = ENZhsFontSize.Measure(text);
+        ReadOnlySpan<char> remaining = text;
+        while (index >= 0)
+        {
+            size.X += AvatarSize;
+            remaining = remaining[(index + 1)..];
+            index = FindAvatar(remaining);
+        }
+        return size;
+    }
 
     [MethodImpl(MioAI)]
     public static bool CanRender(int character)
@@ -117,13 +201,21 @@ public static class MiaoNetFont
     {
         if (alpha <= 0f)
             return;
+        if (FindAvatar(name.Avatar) == 0)
+        {
+            if (justify != Vector2.Zero)
+                position -= Measure(name.FullText) * justify * scale;
+            DrawAvatar(name.Avatar[0], position, scale, alpha);
+            position.X += Measure(name.Avatar).X * scale.X;
+            justify = Vector2.Zero;
+        }
         if (name.Gradient is not null && GradientNameRenderer.TryDraw(name, position, justify, scale, alpha, outline))
             return;
 
         if (outline)
-            DrawOutline(name.FullText, position, justify, scale, name.Color * alpha);
+            DrawOutline(name.Text, position, justify, scale, name.Color * alpha);
         else
-            Draw(name.FullText, position, justify, scale, name.Color * alpha);
+            Draw(name.Text, position, justify, scale, name.Color * alpha);
     }
 
     public static void Draw(ChatText text, Vector2 position, float yJustify, Vector2 scale, float alpha)

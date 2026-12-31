@@ -42,17 +42,12 @@ public sealed class GhostNameTag : MiaoNetEntity
 
         float scale = BaseScale * SceneAs<Level>().Zoom;
 
-        var f = ExtendedVariantInterop.GetCurrentVariantValue;
-        bool upsideDown = f is not null && (bool)f.Invoke("UpsideDown");
-
-        Vector2 justify = new Vector2(1f / 2f, !upsideDown ? 1f : 0f);
+        Vector2 justify = new Vector2(0.5f, 1f);
 
         Vector2 worldPosition = Entity.Position;
         worldPosition.Y -= 16f;
 
         Vector2 position = SceneAs<Level>().WorldToScreen(worldPosition);
-        if (upsideDown)
-            position.Y = Celeste.TargetHeight - position.Y;
         Vector2 clampedPosition = ScreenClamper.ClampIntoScreen(
             position,
             MiaoNetFont.Measure(Text) * scale,

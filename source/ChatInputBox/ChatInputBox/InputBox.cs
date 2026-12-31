@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework.Input;
 
 namespace Celeste.Mod.ChatInputBox;
@@ -9,7 +8,7 @@ public sealed class InputBox
     public const float CaretBlinkInterval = 0.5f;
 
     private readonly IScalelessTextRenderer textRenderer;
-    private readonly ICompletionProvider completionProvider;
+    private readonly ICompletionProvider? completionProvider;
 
     private readonly TextBuffer buffer;
     private List<Completion>? completions;
@@ -24,7 +23,10 @@ public sealed class InputBox
 
     private string? imeEditingText = null;
     private int imeEditingStart = 0;
-    private int imeEditingLength = 0;
+    private ulong? compositionEndedFrame;
+    private bool startedTextInput;
+
+    public bool IsComposing => !string.IsNullOrEmpty(imeEditingText) || compositionEndedFrame == Engine.FrameCounter;
 
     private int selectedCompletionIndex = -1;
 
@@ -52,7 +54,7 @@ public sealed class InputBox
         downButton.SetRepeat(0.4f, 0.05f);
     }
 
-    public InputBox(IScalelessTextRenderer textRenderer, ICompletionProvider completionProvider)
+    public InputBox(IScalelessTextRenderer textRenderer, ICompletionProvider? completionProvider)
     {
         this.textRenderer = textRenderer;
         this.completionProvider = completionProvider;
@@ -70,20 +72,28 @@ public sealed class InputBox
             selectedCompletionIndex = -1;
             return;
         }
-        completions = completionProvider.GetCompletions(buffer.TextBeforeCaret)?.ToList();
+        completions = completionProvider?.GetCompletions(buffer.TextBeforeCaret)?.ToList();
         selectedCompletionIndex = -1;
     }
 
     public void Activate()
     {
-        TextInput.OnInput += OnCharInput;
+        TextInputEXT.TextInput += OnCharInput;
         TextInputEXT.TextEditing += TextInputEXT_TextEditing;
+        startedTextInput = !TextInputEXT.IsTextInputActive();
+        if (startedTextInput)
+            TextInputEXT.StartTextInput();
     }
 
     public void Deactivate()
     {
-        TextInput.OnInput -= OnCharInput;
+        TextInputEXT.TextInput -= OnCharInput;
         TextInputEXT.TextEditing -= TextInputEXT_TextEditing;
+        if (startedTextInput)
+            TextInputEXT.StopTextInput();
+        startedTextInput = false;
+        imeEditingText = null;
+        compositionEndedFrame = null;
         buffer.Clear();
         selectedCompletionIndex = -1;
     }
@@ -161,9 +171,13 @@ public sealed class InputBox
         bool ctrlPressing = MInput.Keyboard.Check(Keys.LeftControl) ||
             MInput.Keyboard.Check(Keys.RightControl);
 
-        if (MInput.Keyboard.Pressed(Keys.V) && ctrlPressing)
+        if (MInput.Keyboard.Pressed(Keys.V) && ctrlPressing && Text.Length < MaxTextLength)
         {
+#if MIAO_CLIENT
+            string text = SDL3.SDL.SDL_GetClipboardText();
+#else
             string text = TextInput.GetClipboardText();
+#endif
             string textNoControl = new string(text.Where(c => !char.IsControl(c)).ToArray());
 
             if (Text.Length + textNoControl.Length > MaxTextLength)
@@ -189,6 +203,8 @@ public sealed class InputBox
         bool operated = false;
         if (char.IsControl(chr))
         {
+            if (!string.IsNullOrEmpty(imeEditingText))
+                return;
             switch (chr)
             {
             case (char)8: operated = buffer.Backspace(); break; // backspace
@@ -214,9 +230,11 @@ public sealed class InputBox
 
     private void TextInputEXT_TextEditing(string? text, int start, int length)
     {
+        // FNA dispatches composition changes before Monocle advances the frame and polls Enter/Escape.
+        if (!string.IsNullOrEmpty(imeEditingText) && string.IsNullOrEmpty(text))
+            compositionEndedFrame = Engine.FrameCounter + 1;
         imeEditingText = text;
         imeEditingStart = start;
-        imeEditingLength = length;
     }
 
     private void SetAlwaysShowCaretTimer()
@@ -268,7 +286,7 @@ public sealed class InputBox
             float width = sizeBeforeCaret.X;
             if (imeEditingText is not null)
             {
-                Vector2 sizeBeforeImeStart = textRenderer.Measure(imeEditingText.Substring(0, Math.Min(imeEditingStart, imeEditingText.Length)));
+                Vector2 sizeBeforeImeStart = textRenderer.Measure(imeEditingText.Substring(0, Math.Clamp(imeEditingStart, 0, imeEditingText.Length)));
                 width += sizeBeforeImeStart.X;
             }
 
@@ -284,13 +302,11 @@ public sealed class InputBox
             float yScale = view.Y / Engine.Height;
             Vector2 viewPos = new((textBaseLoc.X + sizeBeforeCaret.X) * xScale, (baseLoc.Y - height) * yScale);
             Rectangle finalRect = new Rectangle(
-                (int)viewPos.X,
-                (int)viewPos.Y,
+                Engine.Viewport.X + (int)viewPos.X,
+                Engine.Viewport.Y + (int)viewPos.Y,
                 Math.Max(1, (int)(sizeImeEditing.X * xScale)),
                 (int)(height * yScale)
             );
-            // TODO the calculated result is almost correct but
-            // IME is still being placed in somewhere incorrect
             TextInputEXT.SetInputRectangle(finalRect);
         }
 

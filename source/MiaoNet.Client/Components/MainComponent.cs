@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using MiaoNet.Shared;
 using MonoMod.Utils;
-using YamlDotNet.Core.Tokens;
 using FFlags = MiaoNet.Shared.PlayerStateDelta.FrameFlags;
 
 namespace Celeste.Mod.MiaoNet;

@@ -1,5 +1,5 @@
 - Name: MiaoNet
-  Version: 0.6.0-alpha
+  Version: 0.6.0-alpha-1500-we
   DLL: Code/MiaoNet.dll
   Dependencies:
     - Name: EverestCore

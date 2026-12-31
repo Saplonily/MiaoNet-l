@@ -78,7 +78,7 @@ public sealed partial class MainComponent
 
         if (player is not null)
         {
-            var level = Engine.Scene as Level ?? (Engine.Scene as AssetReloadHelper)?.OrigScene as Level;
+            var level = Engine.Scene as Level;
             var playerEntity = level?.Tracker.GetEntity<Player>();
             if (playerEntity is not null)
             {

@@ -1,26 +1,35 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="CelesteMod.props" />
-
   <PropertyGroup>
-    <CelesteRootPath>C:\Program Files (x86)\Steam\steamapps\common\Celeste</CelesteRootPath>
+    <TargetFramework>net10.0</TargetFramework>
+    <CelesteRootPath Condition="'$(CelesteRootPath)' == ''">$(CELESTE_ROOT_PATH)</CelesteRootPath>
+    <CelesteRootPath Condition="'$(CelesteRootPath)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Celeste</CelesteRootPath>
     <AssemblyName>MiaoNet</AssemblyName>
     <RootNamespace>Celeste.Mod.MiaoNet</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <ModAssetsCopyType>link</ModAssetsCopyType>
-    <UseCelesteAnalyzer>false</UseCelesteAnalyzer>
-    <UseCelestePublicizer>true</UseCelestePublicizer>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);MIAO_CLIENT;SAFE_GUARD</DefineConstants>
     <DefineConstants Condition="$(Configuration) == 'Debug'">$(DefineConstants);PACKET_TRACING</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="RecursiveAI.OneImage" Version="1.16.0" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
     <Compile Include="../MiaoNet.Shared/**/*.cs" Exclude="../MiaoNet.Shared/Primitives/**/*.cs" LinkBase="0-Shared" />
     <Compile Include="../ChatInputBox/ChatInputBox/**/*.cs" LinkBase="0-Shared/ChatInputBox" />
-		<Compile Include="../MiaoNet.ClientShared/**/*.cs" LinkBase="1-ClientShared" />
-
-		<None Include="CelesteMod*" Visible="false" />
+    <Compile Include="../MiaoNet.ClientShared/**/*.cs" LinkBase="1-ClientShared" />
+    <Compile Remove="ModInterop\**\*.cs;Game\OuiConflict.cs" />
+    <Using Include="Microsoft.Xna.Framework" />
+    <Using Include="Monocle" />
+    <Using Include="Celeste" />
+    <PackageReference Include="MonoMod.RuntimeDetour" Version="25.3.6" />
+    <PackageReference Include="CelesteMod.Publicizer" Version="1.1.2" CelesteAssembly="$(CelesteRootPath)\Celeste.dll" PrivateAssets="all" ExcludeAssets="runtime" />
+    <Reference Include="FNA" HintPath="$(CelesteRootPath)\FNA.dll" Private="false" />
+    <EmbeddedResource Include="LocalAssets\Fonts\chinese.fnt;LocalAssets\Fonts\chinese_*.png" Condition="Exists('LocalAssets\Fonts\chinese.fnt')" LogicalName="Content/Fonts/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="LocalAssets\cogwheel.png" Condition="Exists('LocalAssets\cogwheel.png')" LogicalName="Content/Graphics/Atlases/Gui/miaonet/cogwheel.png" />
+    <EmbeddedResource Include="ModFolder\**\*.png;ModFolder\**\*.cso;ModFolder\**\*.bank;ModFolder\**\*.txt" Exclude="ModFolder\Code\**;ModFolder\*.txt">
+      <LogicalName>Content/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup Condition="$(UseLocalhostPfx) == 'true'">
@@ -30,6 +39,4 @@
   <ItemGroup>
     <EmbeddedResource Include="ClientRC/success.html" LogicalName="ClientRC.success.html" />
   </ItemGroup>
-
-  <Import Project="CelesteMod.targets" />
 </Project>

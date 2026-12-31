@@ -691,7 +691,7 @@ partial class MiaoNetCommand
             return PFormat.Format(PlayerNotInMap, player.Info.Name);
 
         bool liveMode = MiaoNetModule.Settings.LiveMode;
-        var area = AreaData.Get(loc.Map.Sid);
+        var area = loc.FindArea();
         if (area is null || area.Mode.Length <= (int)loc.Map.AreaMode)
             return PFormat.Format(PlayerMapMissing, player.Info.Name, liveMode ? "*" : loc.Map.Sid);
 
@@ -705,7 +705,7 @@ partial class MiaoNetCommand
         if (!loc.IsInMap)
             return false;
 
-        var area = AreaData.Get(loc.Map.Sid);
+        var area = loc.FindArea();
         if (area is null || area.Mode.Length <= (int)loc.Map.AreaMode)
             return false;
 

@@ -39,22 +39,16 @@ public sealed class BakedEmoteData
         foreach (var frame in emote.Frames)
         {
             string fullFrameName = $"{emote.Prefix}{frame}";
-            if (atlas.HasAtlasSubtextures(fullFrameName))
-            {
-                int i = 0;
-                while (atlas.HasAtlasSubtexturesAt(fullFrameName, i))
-                {
-                    builder.Add(atlas.GetAtlasSubtexturesAt(fullFrameName, i));
-                    i++;
-                }
-            }
+            var frames = atlas.GetAtlasSubtextures(fullFrameName);
+            if (frames.Count > 0)
+                builder.AddRange(frames);
             else if (atlas.Has(fullFrameName))
             {
                 builder.Add(atlas[fullFrameName]);
             }
             else
             {
-                builder.Add(GFX.Game.GetFallback());
+                builder.Add(GFX.Gui["miaonet/missing_avatar"]);
                 Logger.Warn(LT.MiaoNetEmoteData, string.Format(CultureInfo.InvariantCulture, SR.FrameNotFound, fullFrameName));
                 continue;
             }
@@ -63,6 +57,6 @@ public sealed class BakedEmoteData
         if (builder.Count != 0)
             return builder.DrainToImmutable();
         else
-            return [atlas.DefaultFallback];
+            return [GFX.Gui["miaonet/missing_avatar"]];
     }
 }

@@ -50,27 +50,14 @@ public sealed partial class PlayerListComponent
             {
                 AreaModeText = loc.Map.AreaModeCharacter.ToString();
 
-                var areaData = AreaData.Get(loc.Map.Sid);
+                var areaData = loc.FindArea();
                 if (areaData is not null)
                 {
                     IsLocallyKnownMap = true;
                     MapName = Dialog.Get(areaData.Name);
                     MapRoom = Clip(loc.Room, clipType);
 
-                    string iconPath = areaData.Icon;
-                    string? lobbySid;
-                    AreaData? lobbyAreaData;
-                    if (
-                        (lobbySid = CollabUtils2Interop.GetLobbyForMap?.Invoke(loc.Map.Sid)) is not null &&
-                        (lobbyAreaData = AreaData.Get(lobbySid)) is not null
-                    )
-                    {
-                        AreaIconTexture = GFX.Gui.GetOrDefault(lobbyAreaData.Icon, null);
-                    }
-                    else
-                    {
-                        AreaIconTexture = GFX.Gui.GetOrDefault(iconPath, null);
-                    }
+                    AreaIconTexture = GFX.Gui.GetOrDefault(areaData.Icon, null);
                     MapNameColor = Color.Lerp(areaData.TitleBaseColor, DefaultColor, 0.5f);
                     MapSideColor = Color.Lerp(areaData.TitleAccentColor, DefaultColor, 0.8f);
                 }

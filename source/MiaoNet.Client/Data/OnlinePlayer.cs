@@ -33,7 +33,7 @@ public sealed class OnlinePlayer
         LastPing = -1;
     }
 
-    private string AvatarText(bool includeAvatar) => includeAvatar ? $":\0mn_avt_{ID}: " : string.Empty;
+    private string AvatarText(bool includeAvatar) => includeAvatar ? MiaoNetFont.GetAvatarText(ID) + " " : string.Empty;
 
     internal PlayerName GetPlayerName(bool showAvatar) => new(Info, AvatarText(showAvatar));
 

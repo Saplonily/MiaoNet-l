@@ -372,22 +372,9 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
 
     private static PlayerSprite SafeCreatePlayerSprite(PlayerSpriteMode spriteMode)
     {
-        PlayerSprite playerSprite;
-    CreatePlayerSprite:
-        try
-        {
-            // CelesteNet do this, same for us for compatibility
-            playerSprite = new PlayerSprite(spriteMode | (PlayerSpriteMode)(1 << 31));
-        }
-        catch when (!Enum.IsDefined(spriteMode))
-        {
-            // if we're receiving a locally non-exists skin
-            // use madeline as fallback
+        if (!Enum.IsDefined(spriteMode))
             spriteMode = PlayerSpriteMode.Madeline;
-            goto CreatePlayerSprite;
-        }
-        playerSprite.Active = false;
-        return playerSprite;
+        return new PlayerSprite(spriteMode) { Active = false };
     }
 
     // TODO these tons of UpdateXXX method could be more maintainerable?

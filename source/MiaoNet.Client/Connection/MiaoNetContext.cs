@@ -58,8 +58,7 @@ public sealed partial class MiaoNetContext : IPacketSerializationContext
 #pragma warning disable IDE0260
             return scene.Entities.Any(e => e is KeyboardConfigUI or ButtonConfigUI) == false &&
                    // we can't check TextInputEXT.IsTextInputActive since ImGuiHelper is always activating it
-                   ((scene as Overworld)?.Current is not OuiFileNaming and not UI.OuiModOptionString) &&
-                   !scene.Entities.OfType<TextMenu>().Any(m => m.Items.Any(i => i is TextMenuExt.Modal { Visible: true })) &&
+                   ((scene as Overworld)?.Current is not OuiFileNaming) &&
                    // do not open ui when it's teleporting using CollabLobbyUI
                    // but why level.Overlay is null at this time??
                    scene is not LevelLoader &&
@@ -215,6 +214,7 @@ public sealed partial class MiaoNetContext : IPacketSerializationContext
                 }
             }),
             new("clear name textures", GradientNameRenderer.Clear),
+            new("clear avatars", MiaoNetFont.ClearAvatars),
             new("clear pending requests", pendingRequests.Clear),
             new("clear frame queues", frameQueues.Clear),
         ];
@@ -334,7 +334,6 @@ public sealed partial class MiaoNetContext : IPacketSerializationContext
     private async Task SafePrepareAvatarAsync(ConnectionOperation operation, int playerID, PlayerInfo playerInfo)
     {
         SafeGuard.Assert(operation.ShowAvatar);
-        string sid = $"\0mn_avt_{playerID}";
         string? avatarPath = null;
         bool hasAvatar = !string.IsNullOrEmpty(playerInfo.AvatarUrl);
         if (hasAvatar && Uri.TryCreate(playerInfo.AvatarUrl, UriKind.Absolute, out Uri? uri))
@@ -363,8 +362,7 @@ public sealed partial class MiaoNetContext : IPacketSerializationContext
                     Logger.Warn(LT.MiaoNetAvatar, $"玩家 {playerID} 的头像纹理创建失败 ({e.GetType().Name})。");
                 }
             }
-            Emoji.Register(sid, texture, 64, 64);
-            Emoji.Fill(MiaoNetFont.ENZhsFont);
+            MiaoNetFont.SetAvatar(playerID, texture);
         });
     }
 

@@ -23,23 +23,7 @@ public sealed class ChatCompletionProvider : ICompletionProvider
         if (context.ClientState is null)
             return null;
 
-        string emojiApplied = Emoji.Apply(input);
-
-        IEnumerable<Completion>? completions;
-
-        completions = GetEmojiCompletions(emojiApplied);
-        if (completions is not null)
-            return completions;
-
-        completions = GetMentionCompletions(emojiApplied);
-        if (completions is not null)
-            return completions;
-
-        completions = GetCommandCompletions(emojiApplied);
-        if (completions is not null)
-            return completions;
-
-        return null;
+        return GetMentionCompletions(input) ?? GetCommandCompletions(input);
     }
 
     private IEnumerable<Completion>? GetMentionCompletions(string input)
@@ -73,23 +57,6 @@ public sealed class ChatCompletionProvider : ICompletionProvider
         }
     }
 
-    private static IEnumerable<Completion>? GetEmojiCompletions(string input)
-    {
-        int lastColonIndex = input.LastIndexOf(':');
-        if (lastColonIndex == -1)
-            return null;
-
-        string afterColon = input[(lastColonIndex + 1)..];
-        if (!afterColon.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
-            return null;
-
-        int remove = input.Length - lastColonIndex - 1;
-        return from e in Emoji.Registered
-               where !e.StartsWith('\0')
-               where e.Contains(afterColon, StringComparison.OrdinalIgnoreCase)
-               select new Completion(e, $"{(char)(Emoji.Get(e) + Emoji.Start)} {e}", remove);
-    }
-
     private IEnumerable<Completion>? GetCommandCompletions(string input)
     {
         if (!input.StartsWith('/'))
@@ -99,8 +66,6 @@ public sealed class ChatCompletionProvider : ICompletionProvider
         bool endsWithSpace = input.EndsWith(' ');
         CommandParser.ParseResult result = parser.Parse(input, out string commandName, out MiaoNetCommand? matchedCommand, out var segments);
 
-        // everest forced InvariantCulture, so the followings are actually equivalent to InvariantCultureIgnoreCase
-        // we'll keep using CurrentCultureIgnoreCase to keep semantics
         if (!endsWithSpace && segments is null or { Count: 0 })
             return GetCommandNameCompletions(parser, commandName);
 

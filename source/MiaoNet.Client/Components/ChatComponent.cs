@@ -185,13 +185,13 @@ public sealed partial class ChatComponent : MiaoNetComponent
         {
             Engine.Scene.Paused = true;
 
-            if (MInput.Keyboard.Pressed(Keys.Escape))
+            if (!inputBox.IsComposing && MInput.Keyboard.Pressed(Keys.Escape))
             {
                 MInputHack.ConsumeAllInputs();
                 Deactivate();
                 return;
             }
-            else if (MInput.Keyboard.Pressed(Keys.Enter))
+            else if (!inputBox.IsComposing && MInput.Keyboard.Pressed(Keys.Enter))
             {
                 MInputHack.ConsumeAllInputs();
                 string text = inputBox.Text;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -85,7 +85,7 @@ public sealed class StatusComponent : MiaoNetComponent
             return;
         if (timer > 0f || ease > 0f)
         {
-            var tex = GFX.Gui["reloader/cogwheel"];
+            var tex = GFX.Gui.GetOrDefault("miaonet/cogwheel", GFX.Gui["miaonet/wheel_indicator"]);
             Vector2 pos = new Vector2(64f, Engine.Height - 64f);
             const float Scale = 1f / 3.5f;
             Color color = Color.White * ease;
@@ -97,10 +97,8 @@ public sealed class StatusComponent : MiaoNetComponent
 
     private static void DrawOutlineCentered(MTexture texture, Vector2 position, Color color, float scale, float rotation)
     {
-        float scaleFix = texture.ScaleFix;
-        scale *= scaleFix;
         Rectangle clipRect = texture.ClipRect;
-        Vector2 origin = (texture.Center - texture.DrawOffset) / scaleFix;
+        Vector2 origin = texture.Center - texture.DrawOffset;
         for (int i = -1; i <= 1; i++)
         {
             for (int j = -1; j <= 1; j++)
@@ -109,7 +107,7 @@ public sealed class StatusComponent : MiaoNetComponent
                 {
                     float alpha = color.A / 255f;
                     Draw.SpriteBatch.Draw(
-                        texture.Texture.Texture_Safe,
+                        texture.Texture.Texture,
                         position + new Vector2(i, j),
                         clipRect,
                         Color.Black * MathF.Pow(alpha, 3f), // diff from original DrawOutlineCentered
@@ -119,6 +117,6 @@ public sealed class StatusComponent : MiaoNetComponent
             }
         }
 
-        Draw.SpriteBatch.Draw(texture.Texture.Texture_Safe, position, clipRect, color, rotation, origin, scale, SpriteEffects.None, 0f);
+        Draw.SpriteBatch.Draw(texture.Texture.Texture, position, clipRect, color, rotation, origin, scale, SpriteEffects.None, 0f);
     }
 }

@@ -1,27 +1,19 @@
-using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using YamlDotNet.Serialization;
 using MiaoNet.Shared;
 using Microsoft.Xna.Framework.Input;
-using YamlDotNet.Serialization;
 
 namespace Celeste.Mod.MiaoNet;
 
-// note: menus for this settings are all created and handled manually
-// so all everest attributes will have no effect
-// check MenuMiaoNetOptions for more details
-public sealed class MiaoNetModuleSettings : EverestModuleSettings,
-    INotifySettingsChanged<MiaoNetModuleSettings>
+public sealed class MiaoNetModuleSettings : INotifySettingsChanged<MiaoNetModuleSettings>
 {
     public event SettingsChangedEventHandler<MiaoNetModuleSettings>? SettingsChanged;
 
     #region Login State
 
-#if USE_CELEMIAO_AUTH
-
     [YamlIgnore]
     public byte[]? TokenData { get; set; }
 
-    // for serializer, byte[] will be serialized into an array of numbers in yaml
     public string? TokenDataEncoded
     {
         get => TokenData is null ? null : Convert.ToBase64String(TokenData);
@@ -30,15 +22,11 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
 
     public string? LastName { get; set; }
 
-#else
-
     public string? Name { get; set; }
 
     public string? Prefix { get; set; }
 
     public string? AvatarUrl { get; set; }
-
-#endif
 
     #endregion
 
@@ -206,8 +194,6 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
     [YamlIgnore]
     public bool Fireworks { get; set; } = true;
 
-    // This will be saved into MiaoNet-Emotes.txt in the future
-    //[YamlIgnore]
     public List<string> Emotes
     {
         get => field ??= [];
@@ -251,7 +237,7 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
 
     public ButtonBinding PlayerListButton { get; set; }
 
-    // emote 配置允许玩家手改 yaml, 所以反序列化后可能出现 null 之类的
+    // emote 配置允许玩家手改 YAML, 所以反序列化后可能出现 null 之类的
     // 比如玩家可能会直接把 EmoteButtons 写空 (除了 voidsd 之外真的会有人这么做吗)
     // 目前 getter 会把 null 规范化成空列表
     // 但这只保证列表对象非 null, 不保证其中的按键配置和 emote 配置一定完整或合法

@@ -1,28 +1,29 @@
 using System.Diagnostics;
+using System.Reflection;
+using YamlDotNet.Core;
+using YamlDotNet.Serialization;
 using FMOD.Studio;
 using MiaoNet.Shared;
 using Microsoft.Xna.Framework.Graphics;
 using Mono.Cecil.Cil;
 using MonoMod.Cil;
-using MonoMod.ModInterop;
 using MonoMod.RuntimeDetour;
 using MonoMod.Utils;
 
 namespace Celeste.Mod.MiaoNet;
 
-public sealed class MiaoNetModule : EverestModule
+public sealed class MiaoNetModule
 {
     private MiaoNetContext? miaoNetContext;
 
     private static bool seenOverworld;
 
-    public static MiaoNetModule Instance { get; private set; } = null!;
-
-    public override Type SettingsType => typeof(MiaoNetModuleSettings);
-    public static MiaoNetModuleSettings Settings => (MiaoNetModuleSettings)Instance._Settings;
-
-    private static readonly DetourConfig RootConfig = new("MiaoNet");
-    private static readonly DetourConfig RootBeforeAllConfig = new("MiaoNet.BeforeAll", before: ["*"]);
+    public static MiaoNetModule Instance { get; } = new();
+    public static MiaoNetModuleSettings Settings { get; private set; } = null!;
+    private static readonly string settingsFile = Path.Combine(UserIO.SavePath, "modsettings-MiaoNet.celeste");
+    private static readonly IDeserializer deserializer = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
+    private static readonly ISerializer serializer = new SerializerBuilder().Build();
+    private static readonly Stack<IDisposable> hooks = new();
 
     public MiaoNetContext MiaoNetContext => miaoNetContext ??= new();
 
@@ -42,118 +43,118 @@ public sealed class MiaoNetModule : EverestModule
     public delegate void PreviewPlayerRespawnHandler(Player player, Level level, bool fromSL);
     public static event PreviewPlayerRespawnHandler? PreviewPlayerRespawn;
 
-    public MiaoNetModule()
+    public static void Install()
     {
+        if (OperatingSystem.IsWindows())
+            WindowsWindow.EnableHighDpi();
+        Instance.LoadSettings();
+        HookMethod<Engine>("Initialize", Initialize);
+        HookMethod<Celeste>("LoadContent", LoadContent);
+        HookMethod<Overworld>(nameof(Overworld.Begin), Overworld_Begin);
+        HookMethod<OuiOptions>("ReloadMenu", ReloadOptions);
+        HookMethod<Level>(nameof(Level.Begin), Level_Begin);
+        HookMethod<Level>(nameof(Level.LoadLevel), Level_LoadLevel);
+        HookMethod<Level>(nameof(Level.Update), Level_AfterUpdate);
+        HookMethod<Player>(nameof(Player.Added), Player_Added);
+        HookMethod<Player>(nameof(Player.Play), Player_Play);
+        HookMethod<Player>(nameof(Player.Die), Player_Die);
+        HookMethod<PlayerCollider>(nameof(PlayerCollider.Check), PlayerCollider_Check);
+        HookMethod<Player>(nameof(Player.TransitionTo), Player_TransitionTo);
+        HookMethod<Engine>("OnSceneTransition", OnSceneTransition);
+        hooks.Push(new Hook(typeof(Input).GetMethod(nameof(Input.Initialize))!, (Action original) =>
+        {
+            original();
+            Instance.OnInputInitialize();
+        }));
+        hooks.Push(new Hook(typeof(Input).GetMethod(nameof(Input.Deregister))!, (Action original) =>
+        {
+            Instance.OnInputDeregister();
+            original();
+        }));
+        HookMethod<LevelExit>(nameof(LevelExit.Begin), LevelExit_Begin);
+        Modify<Tracker>(nameof(Tracker.Initialize), IncludeClientTypes);
+        Modify<Tracker>("GetSubclasses", IncludeClientTypes);
+        Modify<Engine>("Update", Engine_Update);
+        Modify<Engine>("RenderCore", Engine_RenderCore);
+        Modify<Leader>(nameof(Leader.GainFollower), Leader_GainFollower);
+        Modify<LanguageSelectUI>("SetNextLanguage", LanguageSelectUI_SetNextLanguage);
+        Modify<Level>(nameof(Level.Pause), Level_Pause);
+        SpriteIDTracker.Load();
     }
 
-    public override void Load()
+    private static MethodInfo Method<T>(string name) => typeof(T).GetMethod(name,
+        BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+        ?? throw new MissingMethodException(typeof(T).FullName, name);
+
+    internal static void HookMethod<T>(string name, Delegate callback) => hooks.Push(new Hook(Method<T>(name), callback));
+    private static void Modify<T>(string name, ILContext.Manipulator callback) => hooks.Push(new ILHook(Method<T>(name), callback));
+
+    private static void IncludeClientTypes(ILContext il)
     {
-        Instance = this;
-        Logger.SetLogLevel(LT.MiaoNetSync, LogLevel.Error);
-#if DEBUG
-        Logger.SetLogLevel(LT.MiaoNetAvatar, LogLevel.Verbose);
-        // TODO prevent those warnings server-side
-        Logger.SetLogLevel(LT.MiaoNet, LogLevel.Verbose);
-        Logger.SetLogLevel(LT.MiaoNetRC, LogLevel.Verbose);
-        Logger.SetLogLevel(LT.MiaoNetSync, LogLevel.Verbose);
-        Logger.SetLogLevel(LT.MiaoNetConnection, LogLevel.Verbose);
-        Logger.SetLogLevel(LT.MiaoNetPacketReading, LogLevel.Verbose);
-        Logger.SetLogLevel(LT.MiaoNetEmoteComponent, LogLevel.Verbose);
-        Logger.SetLogLevel(LT.MiaoNetEmoteData, LogLevel.Verbose);
-#endif
-        using (new DetourConfigContext(RootConfig).Use())
-        {
-            Everest.Events.Level.OnCreatePauseMenuButtons += Level_OnCreatePauseMenuButtons;
-            IL.Monocle.Engine.Update += Engine_Update;
-            IL.Monocle.Engine.RenderCore += Engine_RenderCore;
-            Everest.Events.Level.OnExit += Level_OnExit;
-            Everest.Events.Level.OnLoadLevel += Level_OnLoadLevel;
-            IL.Celeste.Level.Update += Level_Update;
-            SpriteIDTracker.Load();
-            IL.Celeste.Leader.GainFollower += Leader_GainFollower;
-            On.Celeste.Overworld.Begin += Overworld_Begin;
-            On.Celeste.Player.Added += Player_Added;
-            Everest.Events.LevelLoader.OnLoadingThread += LevelLoader_OnLoadingThread;
-            On.Celeste.Player.Play += Player_Play;
-            On.Celeste.Player.Die += Player_Die;
-            On.Celeste.PlayerCollider.Check += PlayerCollider_Check;
-            On.Celeste.Player.TransitionTo += Player_TransitionTo;
-            IL.Celeste.LanguageSelectUI.SetNextLanguage += LanguageSelectUI_SetNextLanguage;
-            Everest.Events.Level.OnAfterUpdate += Level_OnAfterUpdate;
-        }
-        using (new DetourConfigContext(RootBeforeAllConfig).Use())
-        {
-            On.Celeste.PlayerSprite.ctor += PlayerSprite_ctor;
-        }
-
-        SpeedrunToolCompat.Load();
-        BitsboltsCompat.Load();
-        typeof(CollabUtils2Interop).ModInterop();
-        typeof(ExtendedVariantInterop).ModInterop();
-
-#if DEBUG
-        Engine.Instance.IsMouseVisible = true;
-        if (GFX.Loaded && Engine.Scene is Level or AssetReloadHelper)
-            Task.Delay(500).ContinueWith(_ => MiaoNetContext.Connect());
-#endif
+        // Tracker scans the entry assembly both for attributes and for derived types.
+        ILCursor cursor = new(il);
+        cursor.GotoNext(MoveType.After, instruction => instruction.MatchCallOrCallvirt<Assembly>(nameof(Assembly.GetTypes)));
+        Type[] clientTypes = typeof(MiaoNetModule).Assembly.GetTypes()
+            .Where(type => typeof(Entity).IsAssignableFrom(type) || typeof(Component).IsAssignableFrom(type)).ToArray();
+        cursor.EmitDelegate((Type[] types) => types.Concat(clientTypes).ToArray());
     }
 
-    public override void Unload()
+    private static void Initialize(Action<Engine> original, Engine engine)
     {
-        miaoNetContext?.Disconnect();
-        GradientNameRenderer.Clear();
+        original(engine);
+        if (OperatingSystem.IsWindows())
+            WindowsWindow.SetIcon(engine.Window.Handle);
+        foreach (var method in typeof(MiaoNetCommands).GetMethods(BindingFlags.Static | BindingFlags.Public))
+            Engine.Commands.ProcessMethod(method);
+        Engine.Commands.sorted.Clear();
+        Engine.Commands.sorted.AddRange(Engine.Commands.commands.Keys);
+        Engine.Commands.sorted.Sort();
+        engine.Disposed += OnDisposed;
+    }
+
+    private static void OnDisposed(object? sender, EventArgs args)
+    {
+        Instance.miaoNetContext?.Disconnect();
         ClientRC.Stop();
-        Everest.Events.Level.OnCreatePauseMenuButtons -= Level_OnCreatePauseMenuButtons;
-        IL.Monocle.Engine.Update -= Engine_Update;
-        IL.Monocle.Engine.RenderCore -= Engine_RenderCore;
-        Everest.Events.Level.OnExit -= Level_OnExit;
-        Everest.Events.Level.OnLoadLevel -= Level_OnLoadLevel;
-        IL.Celeste.Level.Update -= Level_Update;
-        SpriteIDTracker.Unload();
-        IL.Celeste.Leader.GainFollower -= Leader_GainFollower;
-        On.Celeste.Overworld.Begin -= Overworld_Begin;
-        On.Celeste.Player.Added -= Player_Added;
-        Everest.Events.LevelLoader.OnLoadingThread -= LevelLoader_OnLoadingThread;
-        On.Celeste.Player.Play -= Player_Play;
-        On.Celeste.Player.Die -= Player_Die;
-        On.Celeste.PlayerCollider.Check -= PlayerCollider_Check;
-        On.Celeste.Player.TransitionTo -= Player_TransitionTo;
-        IL.Celeste.LanguageSelectUI.SetNextLanguage -= LanguageSelectUI_SetNextLanguage;
-        Everest.Events.Level.OnAfterUpdate -= Level_OnAfterUpdate;
-
-        On.Celeste.PlayerSprite.ctor -= PlayerSprite_ctor;
-
-        SpeedrunToolCompat.Unload();
-        BitsboltsCompat.Unload();
+        GradientNameRenderer.Clear();
+        while (hooks.TryPop(out var hook))
+            hook.Dispose();
     }
 
-    public override void LoadContent(bool firstLoad)
+    private static void LoadContent(Action<Celeste> original, Celeste game)
     {
-        base.LoadContent(firstLoad);
+        original(game);
         MiaoNetGraphics.LoadContent();
     }
 
-    public override void OnInputInitialize()
+    public void OnInputInitialize()
     {
         foreach (var item in Settings.GetButtonBindings())
-            InitializeButton(item);
-
-        static void InitializeButton(ButtonBinding buttonBinding)
-        {
-            buttonBinding.Button = new VirtualButton(buttonBinding.Binding, Input.Gamepad, 0.08f, 0.2f);
-            buttonBinding.Button.AutoConsumeBuffer = true;
-        }
+            item.Button = new VirtualButton(item.Binding, Input.Gamepad, 0.08f, 0.2f);
     }
 
-    public override void OnInputDeregister()
+    public void OnInputDeregister()
     {
         foreach (var item in Settings.GetButtonBindings())
             item.Button?.Deregister();
     }
 
-    public override void LoadSettings()
+    public void LoadSettings()
     {
-        base.LoadSettings();
+        Directory.CreateDirectory(UserIO.SavePath);
+        try
+        {
+            Settings = File.Exists(settingsFile) ? deserializer.Deserialize<MiaoNetModuleSettings>(File.ReadAllText(settingsFile)) ?? new() : new();
+        }
+        catch (YamlException e)
+        {
+            Logger.LogDetailed(e);
+            Settings = new();
+        }
+#if DEBUG && !USE_CELEMIAO_AUTH
+        if (string.IsNullOrEmpty(Settings.Name))
+            Settings.Name = $"Miao{Environment.ProcessId}";
+#endif
         try
         {
             LoadEmotes();
@@ -165,16 +166,16 @@ public sealed class MiaoNetModule : EverestModule
         }
     }
 
-    public override void SaveSettings()
+    public void SaveSettings()
     {
-        base.SaveSettings();
         try
         {
+            File.WriteAllText(settingsFile, serializer.Serialize(Settings));
             SaveEmotes();
         }
         catch (Exception e)
         {
-            Logger.Error("MiaoNet", $"Error occurred while saving extra settings.");
+            Logger.Error("MiaoNet", $"Error occurred while saving settings.");
             Logger.LogDetailed(e);
         }
     }
@@ -184,16 +185,16 @@ public sealed class MiaoNetModule : EverestModule
         string path = GetEmotesFilePath();
         if (!File.Exists(path))
             return;
-        ((MiaoNetModuleSettings)_Settings).Emotes = new(File.ReadAllLines(path));
+        Settings.Emotes = new(File.ReadAllLines(path));
     }
 
     private void SaveEmotes()
     {
-        File.WriteAllLines(GetEmotesFilePath(), ((MiaoNetModuleSettings)_Settings).Emotes);
+        File.WriteAllLines(GetEmotesFilePath(), Settings.Emotes);
     }
 
     private static string GetEmotesFilePath()
-        => Path.Combine(Everest.PathSettings, "MiaoNet-Emotes.txt");
+        => Path.Combine(UserIO.SavePath, "MiaoNet-Emotes.txt");
 
     public void OpenEmotesFile()
     {
@@ -258,15 +259,11 @@ public sealed class MiaoNetModule : EverestModule
         });
     }
 
-    private static void PlayerSprite_ctor(On.Celeste.PlayerSprite.orig_ctor orig, PlayerSprite self, PlayerSpriteMode mode)
+    private static void Player_Added(Action<Player, Scene> orig, Player self, Scene scene)
     {
-        // CelesteNet do this, same for us for compatibility
-        orig(self, mode & (PlayerSpriteMode)~(1 << 31));
-    }
-
-    private static void Player_Added(On.Celeste.Player.orig_Added orig, Player self, Scene scene)
-    {
-        PreviewPlayerRespawn?.Invoke(self, (Level)scene, false);
+        // The loader adds the first player on its worker thread; Level.Begin publishes that snapshot.
+        if (scene == Engine.Scene && scene is Level level)
+            PreviewPlayerRespawn?.Invoke(self, level, false);
         orig(self, scene);
         if (NextPlayerSpawnPosition.HasValue)
         {
@@ -275,34 +272,30 @@ public sealed class MiaoNetModule : EverestModule
         }
     }
 
-    private static EventInstance Player_Play(On.Celeste.Player.orig_Play orig, Player self, string sound, string? param, float value)
+    private static EventInstance Player_Play(Func<Player, string, string?, float, EventInstance> orig, Player self, string sound, string? param, float value)
     {
         PlayerSoundPlayed?.Invoke(sound, param, value);
         return orig(self, sound, param, value);
     }
 
-    private static bool PlayerCollider_Check(On.Celeste.PlayerCollider.orig_Check orig, PlayerCollider self, Player player)
+    private static bool PlayerCollider_Check(Func<PlayerCollider, Player, bool> orig, PlayerCollider self, Player player)
     {
         if (Instance.miaoNetContext?.MainComponent is { HeldByOthers: true } or { Watching: true })
             return false;
         return orig(self, player);
     }
 
-    private static bool Player_TransitionTo(On.Celeste.Player.orig_TransitionTo orig, Player self, Vector2 target, Vector2 direction)
+    private static bool Player_TransitionTo(Func<Player, Vector2, Vector2, bool> orig, Player self, Vector2 target, Vector2 direction)
     {
         if (Instance.miaoNetContext?.MainComponent is { HeldByOthers: true } or { Watching: true })
             return true;
         return orig(self, target, direction);
     }
 
-    public override void CreateModMenuSection(TextMenu menu, bool inGame, EventInstance snapshot)
-        => MenuMiaoNetOptions.BuildMenu(menu, inGame);
-
     private static void Engine_Update(ILContext il)
     {
         ILCursor cur = new(il);
 
-        // update components
         cur.GotoNext(MoveType.After, ins => ins.MatchCall("Monocle.MInput", "Update"));
         cur.EmitDelegate(static () => Instance.miaoNetContext?.Update());
 
@@ -330,90 +323,70 @@ public sealed class MiaoNetModule : EverestModule
     {
         ILCursor cur = new(il);
         // 入口可能仍绑定上一帧的离屏目标。在本帧设置主目标之后、清屏之前合成名称。
-        // 其他模组有时会替换 SetRenderTarget，保留清屏前的插入点。
-        if (!cur.TryGotoNext(MoveType.After,
-                ins => ins.MatchLdnull(),
-                ins => ins.MatchCallvirt<GraphicsDevice>(nameof(GraphicsDevice.SetRenderTarget))))
-        {
-            cur.TryGotoNext(MoveType.Before,
-                ins => ins.MatchCallvirt<GraphicsDevice>(nameof(GraphicsDevice.Clear)));
-        }
+        cur.GotoNext(MoveType.After,
+            ins => ins.MatchLdnull(),
+            ins => ins.MatchCallvirt<GraphicsDevice>(nameof(GraphicsDevice.SetRenderTarget)));
         cur.EmitDelegate(static () => GradientNameRenderer.Prepare());
 
         cur.GotoNext(ins => ins.MatchRet());
         cur.EmitDelegate(static () => Instance.miaoNetContext?.Render());
     }
 
-    private static void Level_Update(ILContext il)
+    private static void Level_Begin(Action<Level> original, Level level)
     {
-        // TODO will there be a mod that opens debug map else where?
-        ILCursor cur = new(il);
-        cur.GotoNext(MoveType.After,
-            ins => ins.MatchLdarg0(),
-            ins => ins.MatchLdfld<Level>(nameof(Level.Session)),
-            ins => ins.MatchLdfld<Session>(nameof(Session.Area)),
-            ins => ins.MatchLdcI4(1),
-            ins => ins.MatchNewobj<Editor.MapEditor>(),
-            ins => ins.MatchCall<Engine>($"set_{nameof(Engine.Scene)}")
-        );
-        cur.EmitLdarg0();
-        cur.EmitDelegate(
-            static (Level level) => PlayerLocationChanged?.Invoke(
-                new PlayerLocation(level.Session.Area.SID, level.Session.Area.Mode, string.Empty),
-                false
-            )
-        );
+        original(level);
+        PlayerLocationChanged?.Invoke(PlayerLocation.FetchFrom(level.Session), true);
     }
 
-    private static void Level_OnLoadLevel(Level level, Player.IntroTypes playerIntro, bool isFromLoader)
-        => PlayerLocationChanged?.Invoke(PlayerLocation.FetchFrom(level.Session), isFromLoader);
-
-    private static void LevelLoader_OnLoadingThread(Level level)
+    private static void Level_LoadLevel(Action<Level, Player.IntroTypes, bool> original, Level level, Player.IntroTypes intro, bool fromLoader)
     {
-        level.Add(new GhostRenderLayerEntity(isHigh: false));
-        level.Add(new GhostRenderLayerEntity(isHigh: true));
-    }
-
-    private static void Overworld_Begin(On.Celeste.Overworld.orig_Begin orig, Overworld self)
-    {
-        orig(self);
-        // TODO any other places to do these?
+        if (fromLoader)
         {
-            // Collab Utils2 will begin an overworld in level
-            if (self.Current.GetType().Assembly.GetName().Name == "CollabUtils2")
-                return;
-
-            // critical screen may bring us back to here
-            PlayerLocationChanged?.Invoke(PlayerLocation.Empty, true);
-            // also reset last teleported location
-            Instance.miaoNetContext?.MainComponent.LastLocationBeforeTeleport = (null, null, 0);
+            level.Add(new GhostRenderLayerEntity(isHigh: false));
+            level.Add(new GhostRenderLayerEntity(isHigh: true));
         }
-        if (!seenOverworld)
-        {
-            seenOverworld = true;
-            EverestModule? cnet = Everest.Modules.FirstOrDefault(m => m.Metadata.Name == "CelesteNet.Client");
-            EverestModule? mnet = Everest.Modules.FirstOrDefault(m => m.Metadata.Name == "Miao.CelesteNet.Client");
-            if (cnet is not null || mnet is not null)
-            {
-                var u = self.GetUI<OuiConflict>();
-                u.VersionMiaoNet = Instance.Metadata.VersionString;
-                u.VersionCelesteNet = (mnet ?? cnet)!.Metadata.VersionString;
-                self.Goto<OuiConflict>();
-                return;
-            }
-            if (Settings.ConnectOnGameStart)
-            {
-                Entity entity = new();
-                Alarm.Set(entity, 4f, () => { Instance.MiaoNetContext.Connect(); entity.RemoveSelf(); });
-                self.Add(entity);
-            }
-        }
+        original(level, intro, fromLoader);
+        if (!fromLoader)
+            PlayerLocationChanged?.Invoke(PlayerLocation.FetchFrom(level.Session), false);
     }
 
-    private static void Level_OnExit(Level level, LevelExit exit, LevelExit.Mode mode, Session session, HiresSnow snow)
-        => PlayerLocationChanged?.Invoke(PlayerLocation.Empty, true);
+    private static void Level_AfterUpdate(Action<Level> original, Level level)
+    {
+        original(level);
+        Level_OnAfterUpdate(level);
+    }
 
-    private static PlayerDeadBody? Player_Die(On.Celeste.Player.orig_Die orig, Player self, Vector2 direction, bool evenIfInvincible, bool registerDeathInStats)
+    private static void OnSceneTransition(Action<Engine, Scene, Scene> original, Engine engine, Scene from, Scene to)
+    {
+        original(engine, from, to);
+        if (to is Editor.MapEditor editor)
+            PlayerLocationChanged?.Invoke(new PlayerLocation(editor.mapData.Area, string.Empty), false);
+    }
+
+    private static void LevelExit_Begin(Action<LevelExit> original, LevelExit exit)
+    {
+        PlayerLocationChanged?.Invoke(PlayerLocation.Empty, true);
+        original(exit);
+    }
+
+    private static void Overworld_Begin(Action<Overworld> original, Overworld self)
+    {
+        original(self);
+        PlayerLocationChanged?.Invoke(PlayerLocation.Empty, true);
+        if (Instance.miaoNetContext is not null)
+            Instance.miaoNetContext.MainComponent.LastLocationBeforeTeleport = (null, null, 0);
+        if (seenOverworld)
+            return;
+        seenOverworld = true;
+        MiaoNetResources.LoadDialogAndAudio();
+#if !DEBUG
+        if (!Settings.ConnectOnGameStart)
+            return;
+#endif
+        Instance.MiaoNetContext.Connect();
+    }
+
+    private static PlayerDeadBody? Player_Die(Func<Player, Vector2, bool, bool, PlayerDeadBody?> orig, Player self, Vector2 direction, bool evenIfInvincible, bool registerDeathInStats)
     {
         var body = orig(self, direction, evenIfInvincible, registerDeathInStats);
         if (body is not null)
@@ -423,28 +396,46 @@ public sealed class MiaoNetModule : EverestModule
         return body;
     }
 
-    public static void OnLoadState(Level level)
+    private static void ReloadOptions(Action<OuiOptions> original, OuiOptions options)
     {
-        PlayerLocationChanged?.Invoke(PlayerLocation.FetchFrom(level.Session), false);
-        PreviewPlayerRespawn?.Invoke(level.Tracker.GetEntity<Player>(), level, true);
+        original(options);
+        TextMenu parent = options.menu;
+        parent.Add(new TextMenu.Button(Dialog.Get("miaonet_menu_options")).Pressed(() =>
+        {
+            parent.Focused = parent.Visible = false;
+            TextMenu menu = new();
+            MenuMiaoNetOptions.BuildHeader(menu);
+            MenuMiaoNetOptions.BuildMenu(menu, false);
+            menu.OnESC = menu.OnCancel = () =>
+            {
+                menu.Close();
+                parent.Focused = parent.Visible = true;
+                Instance.SaveSettings();
+            };
+            options.Scene.Add(menu);
+        }));
     }
 
-    private static void Level_OnCreatePauseMenuButtons(Level level, TextMenu menu, bool minimal)
+    private static void Level_Pause(ILContext il)
     {
-        if (!Core.CoreModule.Settings.ShowModOptionsInGame)
-            return;
+        ILCursor cursor = new(il);
+        cursor.GotoNext(instruction => instruction.MatchCallOrCallvirt<Scene>(nameof(Scene.Add)));
+        cursor.EmitDup();
+        cursor.EmitLdarg0();
+        cursor.EmitLdarg2();
+        cursor.EmitDelegate(Level_OnCreatePauseMenuButtons);
+    }
 
-        // this is ugly but mods like extvar or cu2 did this, same for us...
-        int menuOptionsIndex = menu.Items.FindIndex(item =>
+    private static void Level_OnCreatePauseMenuButtons(TextMenu menu, Level level, bool minimal)
+    {
+        int menuOptionsIndex = menu.items.FindIndex(item =>
             item.GetType() == typeof(TextMenu.Button)
-            && ((TextMenu.Button)item).Label == Dialog.Get("menu_pause_options")
+            && ((TextMenu.Button)item).Label == Dialog.Clean("menu_pause_options")
         );
 
-        // not found, just don't add it
         if (menuOptionsIndex == -1)
             return;
 
-        // generate our options menu
         TextMenu.Item item = new TextMenu.Button(Dialog.Get("miaonet_menu_options"));
         item.Pressed(() =>
         {
@@ -477,7 +468,8 @@ public sealed class MiaoNetModule : EverestModule
             level.Add(options);
         });
 
-        // insert right after it
-        menu.Insert(menuOptionsIndex + 1, item);
+        menu.Add(item);
+        menu.items.RemoveAt(menu.items.Count - 1);
+        menu.items.Insert(menuOptionsIndex + 1, item);
     }
 }

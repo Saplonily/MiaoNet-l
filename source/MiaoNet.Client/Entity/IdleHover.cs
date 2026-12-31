@@ -19,8 +19,8 @@ public sealed class IdleHover : MiaoNetEntity
 
     public IdleHover(Entity parentEntity)
     {
-        Tag |= parentEntity.Tag | TagsExt.SubHUD;
-        hoverTexture = GFX.Gui["hover/idle"];
+        Tag |= parentEntity.Tag | Tags.HUD;
+        hoverTexture = GFX.Gui["miaonet/paused"];
         Depth = Depths.FakeWalls - 1;
         this.parentEntity = parentEntity;
     }

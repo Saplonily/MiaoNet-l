@@ -1,5 +1,10 @@
 <Project>
 
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'MiaoNet.Client' or '$(MSBuildProjectName)' == 'MiaoNet.Launcher'">
+    <Version>0.6.0-alpha-1500-we</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
   <PropertyGroup>
     <LangVersion>14</LangVersion>
     <UseLocalhostPfx>false</UseLocalhostPfx>

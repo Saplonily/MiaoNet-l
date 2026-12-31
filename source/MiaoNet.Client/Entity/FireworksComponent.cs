@@ -1,4 +1,4 @@
-﻿namespace Celeste.Mod.MiaoNet;
+namespace Celeste.Mod.MiaoNet;
 
 public sealed class FireworksComponent : Component
 {
@@ -21,7 +21,8 @@ public sealed class FireworksComponent : Component
         if (!settings.PlayerAudioSyncMode.HasReceive || scene.Paused)
             return;
         var ins = Audio.Play(MiaoNetSFX.PlayerPreDeath, Entity.Position);
-        ins?.setVolume(settings.PlayerAudioVolumeValue);
+        if (ins.isValid())
+            ins.setVolume(settings.PlayerAudioVolumeValue);
     }
 
     public override void Update()
@@ -40,7 +41,8 @@ public sealed class FireworksComponent : Component
                     return;
 
                 var ins = Audio.Play(MiaoNetSFX.PlayerDeath, Entity.Position);
-                ins?.setVolume(settings.PlayerAudioVolumeValue);
+                if (ins.isValid())
+                    ins.setVolume(settings.PlayerAudioVolumeValue);
             }
         }
         else if (percent < 1f)

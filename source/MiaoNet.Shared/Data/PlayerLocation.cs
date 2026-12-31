@@ -30,7 +30,7 @@ public readonly struct PlayerLocation : IRefBinarySerializable<PlayerLocation>, 
 
 #if MIAO_CLIENT
     public PlayerLocation(AreaKey areaKey, string mapRoom)
-        : this(areaKey.SID, areaKey.Mode, mapRoom)
+        : this(GetVanillaSid(AreaData.Get(areaKey)), areaKey.Mode, mapRoom)
     {
     }
 #endif
@@ -86,6 +86,14 @@ public readonly struct PlayerLocation : IRefBinarySerializable<PlayerLocation>, 
     }
 
 #if MIAO_CLIENT
+    private static string GetVanillaSid(AreaData area) => "Celeste/" + area.Mode[0].Path;
+
+    public AreaData? FindArea()
+    {
+        string sid = Map.Sid;
+        return AreaData.Areas.Find(area => GetVanillaSid(area) == sid);
+    }
+
     public static PlayerLocation FetchFrom(Session session)
         => new(session.Area, session.Level);
 #endif

@@ -2,7 +2,15 @@
 
 MiaoNet 是面向大量玩家场景的 Celeste 联机项目，也是对 CelesteNet 思路的一次重写。为避免与早期基于 CelesteNet 的 `Miao.CelesteNet` 混淆，也可称为 MiaoNet+。
 
-项目仍处于早期开发阶段，主要开发分支为 `wip`。当前仓库包含 Everest 客户端 Mod、独立服务端、共享协议代码、模拟客户端、聊天组件、测试和数据包检查工具。
+项目仍处于早期开发阶段，主要开发分支为 `wip`。当前仓库包含原版 Celeste 独立客户端和启动器、独立服务端、共享协议代码、模拟客户端、聊天组件、测试和数据包检查工具。
+
+## 玩家安装（Windows x64）
+
+1. 安装 [.NET 10 x64 运行时](https://dotnet.microsoft.com/download/dotnet/10.0)，登录 Steam，确认游戏是原版 Celeste 1.5.0.0（非 XNA）。
+2. 将 `MiaoNet-WE.zip` 解压到 `Celeste.exe` 所在目录。压缩包已包含 `MiaoNet-WE` 文件夹，不要再套一层。
+3. 双击 `MiaoNet-WE\MiaoNet.Launcher.exe` 启动联机版。启动器检查上一级目录的游戏文件和版本，不匹配时会提示并退出。
+
+直接运行 `Celeste.exe` 仍可玩原版。删除 `MiaoNet-WE` 文件夹即可卸载客户端。联机设置与 Everest 版共用 `Saves\modsettings-MiaoNet.celeste`（YAML），自定义表情保存在 `Saves\MiaoNet-Emotes.txt`。设置文件可能含登录凭据，请勿分享。
 
 ## 编译时认证模式
 
@@ -19,7 +27,8 @@ MiaoNet 是面向大量玩家场景的 Celeste 联机项目，也是对 CelesteN
 | 路径 | 说明 |
 |---|---|
 | `docs/` | 开发、贡献与问题反馈文档 |
-| `source/MiaoNet.Client/` | Everest 客户端 Mod，包括连接、同步、聊天、命令、Ghost 和 Mod 资源 |
+| `source/MiaoNet.Client/` | 独立客户端，包括连接、同步、聊天、命令、Ghost 和嵌入资源 |
+| `source/MiaoNet.Launcher/` | 通过 .NET Startup Hook 启动原版游戏和联机客户端 |
 | `source/MiaoNet.ClientShared/` | 客户端与 MockClient 共用的 TLS/TCP 连接代码 |
 | `source/MiaoNet.Server/` | 基于 .NET Generic Host 的独立服务端，包括认证、TLS、状态、管理 API 和指标 |
 | `source/MiaoNet.Shared/` | 客户端与服务端共享的协议、数据结构和二进制序列化代码 |
@@ -39,7 +48,7 @@ MiaoNet 是面向大量玩家场景的 Celeste 联机项目，也是对 CelesteN
 ## 环境要求
 
 - .NET 10 SDK。仓库的 `global.json` 允许从 8.0 向最新主版本滚动，但服务端和测试项目以 `net10.0` 为目标，因此完整构建需要 .NET 10。
-- 构建客户端时需要 Celeste，以及 Everest 4465 或更高版本。
+- 客户端需要 Windows x64、Steam 和原版 Celeste 1.5.0.0（非 XNA），无需 Everest。
 - Git。
 
 ## 快速开始
@@ -49,14 +58,14 @@ git clone https://github.com/CelesteCNCoders/MiaoNet.git
 cd MiaoNet
 ```
 
-构建客户端时传入 Celeste 根目录。该目录应直接包含 `Celeste.dll` 和 `Celeste.Mod.mm.dll`：
+登录 Steam，将 `CELESTE_ROOT_PATH` 设置为包含 `Celeste.exe`、`Celeste.dll` 和 `FNA.dll` 的游戏目录。先启动本地 Debug 服务端，再在另一个终端启动客户端：
 
-```bash
-dotnet build source/MiaoNet.Client/MiaoNet.Client.csproj \
-  -p:CelesteRootPath=/path/to/Celeste
+```powershell
+$env:CELESTE_ROOT_PATH = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
+dotnet run -c Debug --project .\source\MiaoNet.Launcher
 ```
 
-构建完成后会将程序集写入 `source/MiaoNet.Client/ModFolder/Code/`，并在 `Celeste/Mods/` 下创建指向 `ModFolder` 的 `MiaoNet_link`。启动 Celeste 后即可由 Everest 加载。
+Debug 客户端首次进入主菜单时连接 `127.0.0.1:21473`，未配置本地昵称时以进程编号区分昵称。可在主菜单的选项或关卡暂停菜单中打开 MiaoNet 设置。启动器不覆盖原版游戏文件。
 
 服务端和测试不依赖 Celeste：
 

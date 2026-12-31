@@ -1,12 +1,12 @@
 # MiaoNet 客户端架构
 
-`MiaoNet.Client` 是 Everest Mod 项目，目标框架为 `net8.0`。它通过 `CelesteMod.props` 引用本地 Celeste/Everest 程序集，并把 `MiaoNet.Shared`、`MiaoNet.ClientShared` 和 `ChatInputBox` 的源码链接进客户端程序集。
+`MiaoNet.Launcher` 通过 .NET 10 共享运行时启动本机原版 `Celeste.dll`，由 Startup Hook 加载 `MiaoNet.Client`。客户端引用本地 Celeste 和 FNA，并链接 `MiaoNet.Shared`、`MiaoNet.ClientShared` 和 `ChatInputBox` 源码。游戏程序集不随启动器分发。
 
 ## 目录
 
 ```text
 source/MiaoNet.Client/
-├── Game/              Everest 入口、Hook、设置、字体、资源和控制台命令
+├── Game/              客户端入口、Hook、设置、字体、资源和控制台命令
 ├── Connection/        MiaoNetContext、连接线程、包分发和连接状态
 ├── Components/        同步、聊天、表情、玩家列表、Debug Map、状态 UI
 ├── Data/              ClientState、OnlinePlayer/Channel、聊天消息和传送数据
@@ -14,14 +14,13 @@ source/MiaoNet.Client/
 ├── Command/            聊天命令定义、解析、参数类型和执行上下文
 ├── ClientRC/           OAuth 回调使用的本地 HTTP 回调页
 ├── Misc/               头像缓存、线程调度、语言和序列化辅助
-├── ModInterop/         CollabUtils2、SpeedrunTool、Extended Variants 等兼容层
-└── ModFolder/          Everest manifest、Dialog、音频、贴图和 shader
+└── ModFolder/          嵌入的 Dialog、音频、贴图和 shader
 ```
 
 ## 运行时分层
 
 ```text
-Celeste/Everest Hook (MiaoNetModule)
+Celeste Hook (MiaoNetModule)
         |
 Components (Main, Chat, PlayerList, Emote, DebugMap, Status)
         |
@@ -99,17 +98,17 @@ MiaoNet.Shared (包、数据结构、二进制序列化)
 
 Ghost 由 `MiaoNetGhost` 和 `MiaoNetGhostEntity` 表示，并组合名称标签、表情、Follower、死亡体、头发和持有物渲染。地图切换或离开地图会创建/销毁 Ghost；`GroupPhotoPlatform`、`Fireworks`、`EmoteWheel` 等实体由对应组件按状态管理。
 
-## Everest 集成点
+## 游戏集成点
 
-`MiaoNetModule` 在 Everest 生命周期中注册/注销 Hook，并把上下文接入游戏循环。当前集成覆盖：
+`MiaoNetModule` 在游戏入口执行前安装 MonoMod Hook，游戏释放时注销。客户端实体和组件按原版 `[Tracked]` 规则注册。
 
 - `Engine.Update` 和 `Engine.RenderCore`：驱动上下文；
-- `Level.OnLoadLevel`、`Level.OnExit`：发送 `PacketPlayerLocationChanged`；
+- `Level.Begin`、`Level.LoadLevel`、`LevelExit.Begin`：发送 `PacketPlayerLocationChanged`；
 - `Player.Die`、`Player.Added`：同步死亡和传送后的状态；
 - `Player.Play`：同步玩家音频；
 - `PlayerCollider.Check`：互动/观战时调整碰撞；
-- 设置菜单、Debug 控制台命令和与其他 Mod 的兼容 Hook。
+- 主菜单选项、关卡暂停菜单和 Debug 控制台命令。
 
 ## 连接与认证
 
-Debug 构建定义 `USE_LOCALHOST_PFX`，客户端默认连接 `127.0.0.1:21473`，并使用嵌入的 `localhost.pfx`。Release 构建默认连接 `s.saplonily.top:21473`，验证服务器证书。认证实现由 `UseCeleMiaoAuth` 选择：关闭时将 `PlayerInfo` 作为自定义认证数据，开启时走 CeleMiao OAuth 和 `ClientRC` 本地回调。
+Debug 构建定义 `USE_LOCALHOST_PFX`，客户端默认连接 `127.0.0.1:21473`，并使用嵌入的 `localhost.pfx`。Release 构建默认连接 `main.server.celemiao.com:21473`，验证服务器证书。认证实现由 `UseCeleMiaoAuth` 选择：关闭时将 `PlayerInfo` 作为自定义认证数据，开启时走 CeleMiao OAuth 和 `ClientRC` 本地回调。

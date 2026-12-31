@@ -1,11 +1,22 @@
 # MiaoNet 开发上手指南
 
-MiaoNet 是 Celeste 的 C/S 联机项目。客户端作为 Everest Mod 运行，服务端基于 .NET Generic Host，双方复用同一套协议和序列化源码。
+MiaoNet 是 Celeste 的 C/S 联机项目。客户端由 .NET Startup Hook 加载，服务端基于 .NET Generic Host，双方复用同一套协议和序列化源码。
+
+## 原版 1.5.0.0 独立启动（Windows）
+
+需要 x64 .NET 10 SDK 和原版 Celeste 1.5.0.0（非 XNA）。先登录 Steam，在仓库根目录执行：
+
+```powershell
+$env:CELESTE_ROOT_PATH = 'C:\Program Files (x86)\Steam\steamapps\common\Celeste'
+dotnet run -c Debug --project .\source\MiaoNet.Launcher
+```
+
+将环境变量改为实际游戏目录，构建和启动使用同一份安装。建议使用不含 Everest 残留文件的原版目录，以免游戏目录中的同名程序集优先加载。启动器用 .NET 10 共享运行时执行原版托管入口，不替换游戏文件。游戏进程名为 `dotnet.exe`，窗口使用本机原版图标和 Per-Monitor V2 DPI 感知。Debug 客户端在首次进入主菜单时自动连接本机 Debug 服务端，未设置本地昵称时使用 `Miao` 加进程编号。两种认证模式共用游戏存档目录下的 `modsettings-MiaoNet.celeste`（YAML）。如果存在 `MiaoNet-Emotes.txt`，其内容优先于 YAML 中的表情列表。
 
 ## 前置要求
 
-- .NET 10 SDK。客户端、MockClient 和工具以 `net8.0` 为目标，服务端和测试以 `net10.0` 为目标。
-- 构建客户端需要 Celeste 和 Everest 4465+。
+- .NET 10 SDK。MockClient 和工具以 `net8.0` 为目标，启动器、客户端、服务端和测试以 `net10.0` 为目标。
+- 构建独立客户端需要原版 Celeste 1.5.0.0。
 - Git。
 - 支持 .NET 的 IDE，例如 Visual Studio、Rider 或 VS Code。
 
@@ -20,32 +31,22 @@ dotnet sln MiaoNet.slnx list
 
 ## 设置 Celeste 路径
 
-客户端构建需要 `CelesteRootPath` 指向游戏根目录，该目录应直接包含 `Celeste.dll`、`Celeste.Mod.mm.dll` 和 Everest 依赖程序集。推荐在命令行传入：
+客户端也可以通过 MSBuild 属性 `CelesteRootPath` 指定编译引用路径。Debug 启动器接受游戏目录作为第一个参数，其余参数传给游戏。Release 启动器只从自身所在文件夹的上一级加载游戏，所有参数直接传给游戏。
 
-```bash
-dotnet build source/MiaoNet.Client/MiaoNet.Client.csproj \
-  -p:CelesteRootPath=/path/to/Celeste
-```
+### Windows x64 客户端打包
 
-Windows 的 Steam 默认路径通常是：
+在仓库根目录用 PowerShell 7 运行 `.\source\MiaoNet.Client\publishToZip.ps1`，生成 `source\artifacts\MiaoNet-WE.zip`。压缩包包含顶层 `MiaoNet-WE` 文件夹，使用 Release 配置和 CeleMiao 认证，不包含游戏文件、共享运行时或本地开发证书。发布前请确认所有嵌入资源的再分发授权。
 
-```text
-C:\Program Files (x86)\Steam\steamapps\common\Celeste
-```
+### 本地嵌入资源
 
-Linux 的 Steam 安装通常位于：
-
-```text
-~/.local/share/Steam/steamapps/common/Celeste
-```
-
-如需长期覆盖，可在 IDE 的项目构建参数中配置该属性。不要把个人绝对路径提交到共享的 `Directory.Build.props` 或项目文件。
+在有授权的本地构建中，将 ChineseFontPack 的 `Dialog/Fonts/chinese.fnt` 和对应的 `chinese_*.png` 放入 `source/MiaoNet.Client/LocalAssets/Fonts/`，将齿轮贴图放入 `source/MiaoNet.Client/LocalAssets/cogwheel.png`。构建时会将这些文件嵌入客户端，无需在运行时安装字体包。字库仅补充原版简体中文缺失的字符。该目录不参与 Git 跟踪，分发含这些资源的程序集前需确认授权范围。
 
 ## 项目概览
 
 | 项目 | 目标框架 | 用途 |
 |---|---|---|
-| `MiaoNet.Client` | `net8.0` | Everest 客户端 Mod |
+| `MiaoNet.Launcher` | `net10.0` | 独立启动器 |
+| `MiaoNet.Client` | `net10.0` | 原版游戏联机客户端 |
 | `MiaoNet.Server` | `net10.0` | 独立服务端 |
 | `MiaoNet.Shared` | `net8.0` NoTargets | 协议与共享数据源码 |
 | `MiaoNet.ClientShared` | `net8.0` NoTargets | 客户端连接源码 |
@@ -57,14 +58,13 @@ Linux 的 Steam 安装通常位于：
 
 ## 构建与测试
 
-构建客户端：
+构建启动器和客户端：
 
-```bash
-dotnet build source/MiaoNet.Client/MiaoNet.Client.csproj \
-  -p:CelesteRootPath=/path/to/Celeste
+```powershell
+dotnet build -c Debug .\source\MiaoNet.Launcher
 ```
 
-客户端项目使用 `ModAssetsCopyType=link`。构建后输出会进入 `source/MiaoNet.Client/ModFolder/Code/`，并在 `Celeste/Mods/MiaoNet_link` 创建符号链接。Windows 创建目录链接可能需要开发者模式或管理员权限。
+启动器输出在 `source/artifacts/bin/MiaoNet.Launcher/debug/`。客户端内嵌贴图、对话、音频和着色器，不需要将 `ModFolder` 安装到游戏目录。
 
 构建服务端并运行测试：
 
@@ -73,7 +73,7 @@ dotnet build source/MiaoNet.Server/MiaoNet.Server.csproj
 dotnet test source/MiaoNet.UnitTest/MiaoNet.UnitTest.csproj
 ```
 
-构建整个解决方案也会包含两个 Everest 项目，因此仍需有效的 `CelesteRootPath`：
+整个解决方案还包含依赖 Everest 的 ChatInputBox 示例，独立客户端开发请优先构建启动器：
 
 ```bash
 dotnet build MiaoNet.slnx -p:CelesteRootPath=/path/to/Celeste
@@ -88,7 +88,7 @@ dotnet build MiaoNet.slnx -p:CelesteRootPath=/path/to/Celeste
 | MSBuild 属性 | 默认值 | 行为 |
 |---|---|---|
 | `UseLocalhostPfx` | Debug 为 `true`，其他配置为 `false` | 内嵌 `source/localhost.pfx`；客户端连接 `127.0.0.1:21473` 并接受本地证书 |
-| `UseCeleMiaoAuth` | `false` | 为 `true` 时使用 CeleMiao OAuth 认证，否则使用 `CustomAuthenticator` |
+| `UseCeleMiaoAuth` | Release 为 `true`，其他配置为 `false` | 为 `true` 时使用 CeleMiao OAuth 认证，否则使用 `CustomAuthenticator` |
 
 客户端 Debug 构建还会定义 `PACKET_TRACING`，用于输出数据包追踪日志。
 
@@ -121,7 +121,7 @@ dotnet run --project source/MiaoNet.MockClient/MiaoNet.MockClient.csproj
 
 1. 启动 Debug 服务端。
 2. 可选启动一个或多个 MockClient。
-3. Debug 构建客户端并启动 Celeste。
+3. 通过 Debug 启动器启动 Celeste。
 4. 验证登录、频道/地图切换、聊天标签页、Ghost 同步与断线清理。
 
 ## 生产配置

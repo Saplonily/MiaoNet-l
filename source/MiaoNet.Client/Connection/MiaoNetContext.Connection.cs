@@ -350,14 +350,6 @@ partial class MiaoNetContext
                     CancellationToken token
                 )
                 {
-#if PACKET_TRACING
-                    System.Text.Json.JsonSerializerOptions options = new()
-                    {
-                        IncludeFields = true,
-                        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All),
-                        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
-                    };
-#endif
                     while (await packets.MoveNextAsync())
                     {
                         var packet = packets.Current;
@@ -374,12 +366,7 @@ partial class MiaoNetContext
                             && !typeName.Contains("PacketPing", StringComparison.Ordinal)
                         )
                         {
-                            var pColor = Console.ForegroundColor;
-                            Console.ForegroundColor = ConsoleColor.Green;
-                            Console.WriteLine($"== Type: {packet.GetType()} ==");
-                            Console.ForegroundColor = ConsoleColor.DarkGreen;
-                            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize((object)packet, options));
-                            Console.ForegroundColor = pColor;
+                            Logger.Debug(LT.MiaoNetPacketReading, typeName);
                         }
 #endif
                     }

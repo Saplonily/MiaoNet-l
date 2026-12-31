@@ -9,7 +9,8 @@ public static class AvatarManager
     {
         HttpClient client = new();
         client.DefaultRequestHeaders.Add("User-Agent", "MiaoNet Client Avatar Http Client");
-        return new AvatarCache(Path.Combine(Everest.Loader.PathCache, "MiaoNet", "AvatarCache"), client,
+        string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MiaoNet", "AvatarCache");
+        return new AvatarCache(cache, client,
             error => Logger.Warn(LT.MiaoNetAvatar, $"头像缓存读取或更新失败 ({error.GetType().Name})。"));
     }
 
