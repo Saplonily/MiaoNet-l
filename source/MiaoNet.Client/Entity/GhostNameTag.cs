@@ -2,40 +2,42 @@ using MiaoNet.Shared;
 
 namespace Celeste.Mod.MiaoNet;
 
-public sealed class GhostNameTag : MiaoNetEntity
+public sealed class GhostNameTag : MiaoNetHudEntity
 {
-    public bool IsOnSelf { get; }
-
-    public Entity Entity { get; set; }
+    private Entity entity;
 
     private readonly PlayerName playerName;
 
     public string Text => playerName.FullText;
     public Color Color => playerName.Color;
 
-    private GhostNameTag(Entity entity, OnlinePlayer onlinePlayer, bool avatar)
+    public override Vector2 HudCenter => SceneAs<Level>().WorldToScreen(entity.Center + new Vector2(0f, -16f));
+
+    private GhostNameTag(Entity entity, OnlinePlayer onlinePlayer, bool avatar, bool isSelf)
+        : base(isSelf)
     {
-        Tag = MiaoNetTag.Hud;
-        Entity = entity;
+        this.entity = entity;
         playerName = onlinePlayer.GetPlayerName(avatar);
     }
 
     public GhostNameTag(Player player, OnlinePlayer onlinePlayer, bool avatar)
-        : this((Entity)player, onlinePlayer, avatar)
+        : this((Entity)player, onlinePlayer, avatar, isSelf: true)
     {
-        IsOnSelf = true;
     }
 
     public GhostNameTag(MiaoNetGhost ghost, OnlinePlayer onlinePlayer, bool avatar)
-        : this((Entity)ghost, onlinePlayer, avatar)
+        : this((Entity)ghost, onlinePlayer, avatar, isSelf: false)
     {
-        IsOnSelf = false;
     }
 
-    public override void Render()
-    {
-        base.Render();
+    public void ReassignPlayer(Player player) 
+        => entity = player;
 
+    public override void HudRender()
+        => HudRender(1f);
+
+    public override void HudRender(float opacity)
+    {
         const float BaseScale = 1f / 2f;
         const float Margin = 8f;
         const float FadeRadius = 128f;
@@ -47,7 +49,7 @@ public sealed class GhostNameTag : MiaoNetEntity
 
         Vector2 justify = new Vector2(1f / 2f, !upsideDown ? 1f : 0f);
 
-        Vector2 worldPosition = Entity.Position;
+        Vector2 worldPosition = entity.Position;
         worldPosition.Y -= 16f;
 
         Vector2 position = SceneAs<Level>().WorldToScreen(worldPosition);
@@ -61,7 +63,7 @@ public sealed class GhostNameTag : MiaoNetEntity
         );
 
         var settings = MiaoNetModule.Settings;
-        float alpha = IsOnSelf
+        float alpha = IsSelf
             ? settings.SelfNameOpacityValue
             : position == clampedPosition
                 ? settings.PlayerNameOpacityValue
@@ -70,6 +72,6 @@ public sealed class GhostNameTag : MiaoNetEntity
                     settings.OffScreenPlayerNameOpacityValue,
                     Vector2.DistanceSquared(position, clampedPosition) / (FadeRadius * FadeRadius)
                 );
-        MiaoNetFont.DrawName(playerName, clampedPosition, justify, Vector2.One * scale, alpha, outline: true);
+        MiaoNetFont.DrawName(playerName, clampedPosition, justify, Vector2.One * scale, alpha * opacity, outline: true);
     }
 }

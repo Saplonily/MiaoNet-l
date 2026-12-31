@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using Celeste.Mod.ChatInputBox;
 using MiaoNet.Shared;
 using Microsoft.Xna.Framework.Input;
 
@@ -16,17 +14,9 @@ public sealed partial class ChatComponent : MiaoNetComponent
         {
             base.Update();
 
-            Level level = SceneAs<Level>();
-
             foreach (Entity e in Engine.Scene[Tags.PauseUpdate])
                 if (e.Active && e is not TextMenu)
                     e.Update();
-
-            level.HudRenderer.BackgroundFade = Calc.Approach(
-                level.HudRenderer.BackgroundFade,
-                level.Paused ? 1f : 0f,
-                8f * Engine.RawDeltaTime
-            );
         }
     }
 
@@ -37,72 +27,54 @@ public sealed partial class ChatComponent : MiaoNetComponent
     private readonly PauseUpdateOverlay dummyOverlay;
 
     private bool active;
-    private readonly InputBox inputBox;
-    private readonly ChatMessageBox chatMessageBox;
+    private float backdropFade;
+    private readonly ChatInputBox inputBox;
+    private readonly ChatUIConfig chatUIConfig;
+    private readonly ChatMessageManager messages;
+    private readonly ChatMessageListView messageList;
+    private readonly ChatTabListView tabs;
 
     private readonly CommandParser cmdParser;
 
-    private readonly ChatMessageFactory chatMessageFactory;
-
-    private readonly ScalelessChatTextRenderer textRenderer;
 
     private string lastInput = string.Empty;
     private readonly List<string> inputHistory;
     private int historyIndex;
+    private readonly ChatSendTarget sendTarget = new();
 
     public bool Active => active;
+
+    public float BackdropFade => backdropFade;
+
+    public bool NeedsBackdropBlur => active || backdropFade > 0f || messageList.HasVisibleMessages(active);
 
     public ChatComponent(MiaoNetContext context)
         : base(context)
     {
+        chatUIConfig = new(MiaoNetModule.Settings);
         inputHistory = new();
-        float scale = MiaoNetModule.Settings.ChatUIScaleValue;
-        textRenderer = new ScalelessChatTextRenderer(scale, MiaoNetFont.ENZhsLineHeight * scale);
+        messages = new(chatUIConfig);
         dummyOverlay = new();
         cmdParser = new(MiaoNetCommand.Commands);
-        chatMessageFactory = new(context);
-        inputBox = new InputBox(textRenderer, new ChatCompletionProvider(context, cmdParser));
-        chatMessageBox = new(textRenderer);
-        ChatMessageBoxSetup();
+        inputBox = new(new ChatCompletionProvider(context, cmdParser));
+        inputBox.MaxTextLength = PlayerLimits.MaxChatMessageLength;
+        inputBox.EmptyTabPressed += sendTarget.Cycle;
+        messageList = new(messages, chatUIConfig);
+        tabs = new(messages);
+        ResetChat();
 
-        context.ChatMessageReceived += Context_ChatMessageReceived;
-        context.PlayerJoined += Context_PlayerJoined;
-        context.PlayerLeft += Context_PlayerLeft;
-
-        var settings = MiaoNetModule.Settings;
-        MiaoNetModule.Settings.SettingsChanged += Settings_SettingsChanged;
-        Settings_SettingsChanged(settings, SettingsCategory.VisualsUI);
-    }
-
-    private void Settings_SettingsChanged(MiaoNetModuleSettings settings, SettingsCategory category)
-    {
-        if (category is not SettingsCategory.VisualsUI)
-            return;
-        chatMessageBox.ChatMessageListView.MessageYPadding = settings.ChatMessagePadding;
-        chatMessageBox.ChatMessageListView.BackgroundOpacity = settings.ChatBackgroundOpacityValue;
-        chatMessageBox.ChatMessageListView.TextOpacity = settings.ChatTextOpacityValue;
-        chatMessageBox.ChatMessageListView.ShowDuration = settings.ChatDisplayDuration;
-        chatMessageBox.ChatMessageListView.NewMessagesShowing = settings.NewMessagesShowing switch
-        {
-            NewMessageShowingMode.ShowAll => ChatInputBox.NewMessageShowingMode.ShowAll,
-            NewMessageShowingMode.WithTab => ChatInputBox.NewMessageShowingMode.WithTab,
-            NewMessageShowingMode.HideAll => ChatInputBox.NewMessageShowingMode.HideAll,
-            _ => ChatInputBox.NewMessageShowingMode.ShowAll
-        };
-        chatMessageBox.ChatMessageListView.IdleHeight = settings.IdleChatHeightValue;
-        chatMessageBox.ChatMessageListView.ActiveHeight = settings.ActiveChatHeightValue;
-        chatMessageBox.FoldWindowSeconds = settings.FoldWindowSeconds;
-        chatMessageBox.ChatMessageListView.FancyFoldCounter = settings.FancyFoldCounter;
-        float scale = settings.ChatUIScaleValue;
-        textRenderer.Scale = scale;
-        textRenderer.LineHeight = MiaoNetFont.ENZhsLineHeight * scale;
+        context.ClientInitialized += Context_ClientInitialized;
+        context.PacketProcessor.ChatMessageReceived += Context_ChatMessageReceived;
+        context.PacketProcessor.PlayerJoined += Context_PlayerJoined;
+        context.PacketProcessor.PlayerLeft += Context_PlayerLeft;
+        context.PacketProcessor.SelfChannelMoveFailed += Context_SelfChannelMoveFailed;
     }
 
     private void Context_PlayerJoined(OnlinePlayer player)
     {
         if (!MiaoNetModule.Settings.PlayerPresenceMessages)
             return;
-        string text = PFormat.Format(context.PlayerPresenceMessage.PlayerJoined, player.GetDisplayName(false, context.ShowAvatar));
+        string text = PFormat.Format(ClientState.PlayerPresenceMessage.PlayerJoined, player.GetDisplayName(false, ClientState.ShowAvatar));
         AddLocalChat(MiaoNetChatText.CreateAnnouncement(text));
     }
 
@@ -110,51 +82,44 @@ public sealed partial class ChatComponent : MiaoNetComponent
     {
         if (!MiaoNetModule.Settings.PlayerPresenceMessages)
             return;
-        string text = PFormat.Format(context.PlayerPresenceMessage.PlayerLeft, player.GetDisplayName(false, context.ShowAvatar));
+        string text = PFormat.Format(ClientState.PlayerPresenceMessage.PlayerLeft, player.GetDisplayName(false, ClientState.ShowAvatar));
         AddLocalChat(MiaoNetChatText.CreateAnnouncement(text));
+    }
+
+    private void Context_SelfChannelMoveFailed(PacketPlayerChannelMoveFailed packet)
+    {
+        string message = packet.Reason switch
+        {
+            PacketPlayerChannelMoveFailed.FailedReason.InvalidChannelName =>
+                PFormat.Format(Dialog.Get("miaonet_commands_channel_invalid_channel_name"), packet.TargetChannelName),
+            _ => ConnectionStatus.InternalServerError,
+        };
+        AddLocalChat(MiaoNetChatText.CreateCommandError(message));
     }
 
     private void Context_ChatMessageReceived(OnlinePlayer? player, PacketChatMessage packet)
     {
-        var chatDisabled = MiaoNetModule.Settings.LiveMode;
-        if (chatDisabled && packet.Type is not ChatMessageType.Server and not ChatMessageType.ServerChat)
+        var settings = MiaoNetModule.Settings;
+        if (settings.LiveMode && packet.Type is not ChatMessageType.Server and not ChatMessageType.ServerChat)
             return;
 
-        ReceivedChatMessage received = chatMessageFactory.CreateReceived(player, packet);
+        ReceivedChatMessage received = ChatMessageFactory.CreateReceived(ClientState, player, packet);
         if (received.Text is not null)
         {
-            // Route to appropriate tab based on message type
-            ChatChannel? chatChannel = packet.Type switch
-            {
-                ChatMessageType.Chat => ChatChannel.Global,
-                ChatMessageType.ChannelChat => ChatChannel.Channel,
-                ChatMessageType.MapChat => ChatChannel.Map,
-                _ => null
-            };
-            string? tabName = ChatChannelMatcher.GetLocalizedName(chatChannel);
+            int? channelID = packet.Type == ChatMessageType.Channel ? packet.ChatChannelID : null;
 
             string? foldKey = null;
             ChatText? foldedText = null;
-            if (MiaoNetModule.Settings.MessageFolding)
-                (foldKey, foldedText) = chatMessageFactory.CreateFoldInfo(player, packet, received.Content);
+            if (settings.MessageFolding)
+                (foldKey, foldedText) = ChatMessageFactory.CreateFoldInfo(ClientState, player, packet, received);
 
-            chatMessageBox.AddChatMessage(packet.DateTime, received.Text, tabName, foldKey, foldedText);
+            messages.AddChatMessage(packet.DateTime, received.Text, channelID, foldKey, foldedText);
         }
         else
-            Logger.Warn(LT.MiaoNet, $"Null chat message received for type {packet.Type}. Content: {packet.Content}");
+            Logger.Warn(LT.MiaoNet, $"Received a null chat message for type {packet.Type}, content: {packet.Content}.");
 
         if (received.MentionsSelf)
             Audio.Play(MiaoNetSFX.ChatMention);
-    }
-    
-    private void SyncChatChannelWithTab()
-    {
-        var chatTabName = chatMessageBox.ActiveTabName ?? ChatChannelMatcher.GetLocalizedName(ChatChannel.Global);
-        var chatChannel = ChatChannelMatcher.MatchLocalized(chatTabName!);
-        if (chatChannel != (ChatChannel)(-1))
-        {
-            MiaoNetModule.Settings.ChatChannel = chatChannel;
-        }
     }
 
     public override void Update()
@@ -177,13 +142,28 @@ public sealed partial class ChatComponent : MiaoNetComponent
                 if (context.IsSuitableToOpenUI)
                 {
                     Activate();
-                    inputBox.SetText(CommandParser.CommandPrefix);
+                    inputBox.SetText(ChatInputParser.CommandPrefix);
                 }
             }
         }
         else
         {
             Engine.Scene.Paused = true;
+
+            if (tabs.FocusedTabIndex is int focusedIndex)
+            {
+                UpdateTabFocusMode(settings, focusedIndex);
+                messageList.Update(active);
+                return;
+            }
+            if (settings.ChatTabFocusButton.Pressed)
+            {
+                settings.ChatTabFocusButton.ConsumePress();
+                int index = messages.ActiveTabIndex;
+                SetTabFocus(index < 0 && messages.Channels.Count > 0 ? 0 : index);
+                messageList.Update(active);
+                return;
+            }
 
             if (MInput.Keyboard.Pressed(Keys.Escape))
             {
@@ -198,8 +178,10 @@ public sealed partial class ChatComponent : MiaoNetComponent
                 string trimmedText = text.Trim();
                 if (trimmedText != string.Empty)
                 {
-                    inputHistory.Add(trimmedText);
-                    if (!trimmedText.StartsWith(CommandParser.CommandPrefix, StringComparison.Ordinal))
+                    if (inputHistory.Count == 0 || inputHistory[^1] != trimmedText)
+                        inputHistory.Add(trimmedText);
+
+                    if (!trimmedText.StartsWith(ChatInputParser.CommandPrefix, StringComparison.Ordinal))
                     {
                         if (!MiaoNetModule.Settings.LiveMode)
                             SendChat(trimmedText);
@@ -221,16 +203,16 @@ public sealed partial class ChatComponent : MiaoNetComponent
             {
                 if (MInput.Keyboard.Pressed(Keys.Left))
                 {
-                    chatMessageBox.CycleTabForward();
-                    SyncChatChannelWithTab();
+                    messages.CycleTabForward();
+                    sendTarget.FollowTab(messages.ActiveChannelId);
                 }
                 else if (MInput.Keyboard.Pressed(Keys.Right))
                 {
-                    chatMessageBox.CycleTabBackward();
-                    SyncChatChannelWithTab();
+                    messages.CycleTabBackward();
+                    sendTarget.FollowTab(messages.ActiveChannelId);
                 }
             }
-            
+
 
             if (!inputBox.HasCompletions)
             {
@@ -273,30 +255,39 @@ public sealed partial class ChatComponent : MiaoNetComponent
 
             inputBox.Update();
         }
-        chatMessageBox.Update();
+        messageList.Update(active);
     }
 
+    public void SetSendChannel(int channelID) => sendTarget.SelectChannel(channelID);
+
     public void SendChat(string text)
-        => context.QueuePacket(new PacketSendChatMessage(MiaoNetModule.Settings.ChatChannel, text));
+    {
+        ChatChannelInfo? channel = sendTarget.Current;
+        if (channel is not null)
+            context.QueuePacket(new PacketSendChatMessage(channel.Value.ID, text));
+    }
 
     public void AddLocalChat(ChatText message)
-        => chatMessageBox.AddChatMessage(message);
+        => messages.AddLocalChat(message);
 
     public void OnSentPrivateMessage(DateTime dateTime, OnlinePlayer other, string text)
-        => chatMessageBox.AddChatMessage(dateTime, chatMessageFactory.CreateSentPrivateMessage(other, text), null);
+    {
+        context.Companion.SentPrivateMessage(dateTime, other, text);
+        messages.AddChatMessage(dateTime, ChatMessageFactory.CreateSentPrivateMessage(ClientState, other, text), null);
+    }
 
     public void ClearChat()
-        => chatMessageBox.CleanHistory();
+        => messages.CleanHistory();
 
     public void HandleCommand(string text)
     {
         var result = cmdParser.Parse(text, out var cmdName, out var cmd, out var args);
 
-        chatMessageBox.AddChatMessage(MiaoNetChatText.CreateCommandEcho(text));
+        AddLocalChat(MiaoNetChatText.CreateCommandEcho(text));
 
         if (result != CommandParser.ParseResult.Success)
         {
-            TipCommandError(result, cmdName, cmd, args is null ? -1 : args.Count);
+            TipCommandError(result, cmdName, cmd, args);
             return;
         }
 
@@ -304,8 +295,9 @@ public sealed partial class ChatComponent : MiaoNetComponent
         if (error is not null)
             AddLocalChat(MiaoNetChatText.CreateCommandError(error));
 
-        void TipCommandError(CommandParser.ParseResult result, string cmdName, MiaoNetCommand? cmd, int argc)
+        void TipCommandError(CommandParser.ParseResult result, string cmdName, MiaoNetCommand? cmd, IReadOnlyList<string>? args)
         {
+            int argc = args is null ? -1 : args.Count;
             string msg = result switch
             {
                 CommandParser.ParseResult.NoSuchCommand =>
@@ -319,27 +311,86 @@ public sealed partial class ChatComponent : MiaoNetComponent
         }
     }
 
-    // TODO TODO TODO we need a clean up method
+    private void SetTabFocus(int? index)
+    {
+        tabs.FocusedTabIndex = index;
+        inputBox.SetInputPaused(index.HasValue);
+    }
+
+    private void UpdateTabFocusMode(MiaoNetModuleSettings settings, int index)
+    {
+        if (MInput.Keyboard.Pressed(Keys.Escape) || settings.ChatTabFocusButton.Pressed)
+        {
+            settings.ChatTabFocusButton.ConsumePress();
+            MInputHack.ConsumeAllInputs();
+            SetTabFocus(null);
+            return;
+        }
+
+        int last = messages.Channels.Count - 1;
+        if (MInput.Keyboard.Pressed(Keys.Left) || Input.MenuLeft.Pressed)
+        {
+            Input.MenuLeft.ConsumePress();
+            SetTabFocus(index == -1 ? last : index - 1);
+        }
+        else if (MInput.Keyboard.Pressed(Keys.Right) || Input.MenuRight.Pressed)
+        {
+            Input.MenuRight.ConsumePress();
+            SetTabFocus(index == last ? -1 : index + 1);
+        }
+        else if (Input.MenuConfirm.Pressed)
+        {
+            Input.MenuConfirm.ConsumePress();
+            if (index == -1)
+            {
+                messages.SelectGlobalTab();
+                sendTarget.FollowTab(messages.ActiveChannelId);
+                Audio.Play(SFX.ui_main_button_select);
+                return;
+            }
+
+            var channel = messages.Channels[index];
+            bool enabled = !messages.IsChannelEnabledInGlobal(channel.ID);
+            SetChannelEnabledInGlobal(channel, enabled);
+            Audio.Play(enabled ? SFX.ui_main_button_toggle_on : SFX.ui_main_button_toggle_off);
+        }
+    }
+
+    private void SetChannelEnabledInGlobal(ChatChannelInfo channel, bool enabled)
+    {
+        messages.SetChannelEnabledInGlobal(channel.ID, enabled);
+        MiaoNetModule.Settings.ChatChannelGlobalFilters[channel.Key] = enabled;
+        MiaoNetModule.Instance.SaveSettings();
+    }
+
+    private void Context_ClientInitialized(ClientState state)
+    {
+        ResetChat();
+        var filters = MiaoNetModule.Settings.ChatChannelGlobalFilters;
+        foreach (var channel in state.ChatChannels)
+        {
+            bool enabled = filters.GetValueOrDefault(channel.Key, true);
+            messages.AddChannel(channel, enabled);
+        }
+        sendTarget.SetChannels(state.ChatChannels);
+    }
+
     public override void OnDisconnected()
     {
         if (active)
-            Deactivate();
-        ChatMessageBoxSetup();
+            Deactivate(releaseFocus: false);
+        ResetChat();
         inputHistory.Clear();
         historyIndex = 0;
+        sendTarget.SetChannels([]);
     }
 
-    private void ChatMessageBoxSetup()
+    private void ResetChat()
     {
-        chatMessageBox.CleanUp();
-        chatMessageBox.ChatTabListView.InitialTabTitle = Dialog.Get("miaonet_initial_chat_tab_name");
-        foreach (ChatChannel type in Enum.GetValues(typeof(ChatChannel)))
-        {
-            string? localizedTabName = ChatChannelMatcher.GetLocalizedName(type); 
-            if (localizedTabName == null)
-                throw new UnreachableException();
-            chatMessageBox.AddTab(localizedTabName);
-        }
+        SetTabFocus(null);
+        messages.CleanUp();
+        messageList.CleanUp();
+        tabs.InitialTabTitle = Dialog.Get("miaonet_initial_chat_tab_name");
     }
 
     private void Activate()
@@ -347,7 +398,6 @@ public sealed partial class ChatComponent : MiaoNetComponent
         active = true;
         historyIndex = inputHistory.Count;
         inputBox.Activate();
-        chatMessageBox.Activate();
         previousCommandsEnabled = Engine.Commands.Enabled;
         Engine.Commands.Enabled = false;
         previousScenePaused = Engine.Scene.Paused;
@@ -362,12 +412,14 @@ public sealed partial class ChatComponent : MiaoNetComponent
         context.HasComponentFocus = true;
     }
 
-    private void Deactivate()
+    private void Deactivate(bool releaseFocus = true)
     {
         active = false;
+        sendTarget.ClearTemporaryTarget();
         inputBox.Deactivate();
+        SetTabFocus(null);
         lastInput = string.Empty;
-        chatMessageBox.Deactivate();
+        messageList.ResetScroll();
         Engine.Commands.Enabled = previousCommandsEnabled;
         Engine.Scene.Paused = previousScenePaused;
 
@@ -376,13 +428,43 @@ public sealed partial class ChatComponent : MiaoNetComponent
             level.CompletelyRemove(dummyOverlay);
             level.AllowHudHide = previousAllowHudHide;
         }
-        context.HasComponentFocus = false;
+        if (releaseFocus)
+            context.HasComponentFocus = false;
+    }
+
+    private ChatChannelInfo? GetSendTargetIndicator()
+    {
+        ChatChannelInfo? channel = sendTarget.Current;
+        if (channel is null)
+            return null;
+
+        int? viewedChannelID = messages.ActiveChannelId;
+        bool viewingDefault = viewedChannelID is null && channel.Value.ID == sendTarget.Default?.ID;
+        if (string.IsNullOrEmpty(channel.Value.Prefix) && (viewingDefault || viewedChannelID == channel.Value.ID))
+            return null;
+
+        return channel;
+    }
+
+    public void UpdateBackdrop()
+        => backdropFade = Calc.Approach(backdropFade, active ? 1f : 0f, 8f * Engine.RawDeltaTime);
+
+    public void RenderBackdrop()
+    {
+        if (backdropFade <= 0f)
+            return;
+        Draw.Rect(-1f, -1f, 1922f, 1082f, Color.Black * backdropFade * 0.7f);
     }
 
     public override void Render()
     {
-        chatMessageBox.Render();
+        var layout = chatUIConfig.GetLayout(active);
+        messageList.Render(active, layout);
         if (active)
-            inputBox.Render();
+        {
+            tabs.Render(layout);
+            var indicator = GetSendTargetIndicator();
+            inputBox.Render(layout, indicator?.DisplayName, indicator?.Color ?? Color.White);
+        }
     }
 }

@@ -10,18 +10,17 @@ using Microsoft.Extensions.Options;
 
 namespace MiaoNet.Server;
 
-public sealed partial class MiaoHttpService : BackgroundService
+internal sealed partial class MiaoHttpService : BackgroundService
 {
     private delegate Task RequestHandler(NameValueCollection query, HttpListenerContext context);
 
     private readonly ILogger<MiaoHttpService> logger;
-    private readonly MiaoServerService miaoServerService;
+    private readonly IServerAdministration administration;
     private readonly MiaoMetricsService miaoMetricsService;
     private readonly MinecraftBridgeService minecraftBridgeService;
     private readonly AdminLogBuffer adminLogBuffer;
     private readonly AdminChatBuffer adminChatBuffer;
     private readonly AdminMetricsSampler adminMetricsSampler;
-    private readonly TemporaryFreezeStore temporaryFreezeStore;
     private readonly HttpListener httpListener;
     private readonly Dictionary<string, RequestHandler> requestHandlers;
 
@@ -36,23 +35,21 @@ public sealed partial class MiaoHttpService : BackgroundService
     public MiaoHttpService(
         ILogger<MiaoHttpService> logger,
         IOptions<HttpOptions> options,
-        MiaoServerService miaoServerService,
+        IServerAdministration administration,
         MiaoMetricsService miaoMetricsService,
         MinecraftBridgeService minecraftBridgeService,
         AdminLogBuffer adminLogBuffer,
         AdminChatBuffer adminChatBuffer,
-        AdminMetricsSampler adminMetricsSampler,
-        TemporaryFreezeStore temporaryFreezeStore
+        AdminMetricsSampler adminMetricsSampler
     )
     {
         this.logger = logger;
-        this.miaoServerService = miaoServerService;
+        this.administration = administration;
         this.miaoMetricsService = miaoMetricsService;
         this.minecraftBridgeService = minecraftBridgeService;
         this.adminLogBuffer = adminLogBuffer;
         this.adminChatBuffer = adminChatBuffer;
         this.adminMetricsSampler = adminMetricsSampler;
-        this.temporaryFreezeStore = temporaryFreezeStore;
         httpListener = new();
         httpListener.Prefixes.Add(options.Value.ListenerPrefix);
 
@@ -82,6 +79,7 @@ public sealed partial class MiaoHttpService : BackgroundService
             ["/player"] = Player,
             ["/announce"] = Announce,
             ["/gc"] = DoGC,
+            ["/tickrate"] = TickRate,
             ["/metrics"] = GetMetrics
         };
     }
@@ -89,13 +87,13 @@ public sealed partial class MiaoHttpService : BackgroundService
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         httpListener.Start();
-        logger.LogInformation(AppEvents.Http, "HttpListener start to listen on {ps}.", string.Join(';', httpListener.Prefixes));
+        logger.LogInformation(AppEvents.Http, "HttpListener started, listening on {ps}.", string.Join(';', httpListener.Prefixes));
 
         if (string.IsNullOrEmpty(apiToken))
         {
             logger.LogWarning(
                 AppEvents.Http,
-                "MiaoServer:Http:ApiToken is not configured; mutating HTTP endpoints (DELETE /player, POST /announce, /gc) are unprotected."
+                "MiaoServer:Http:ApiToken is not configured; mutating HTTP endpoints (DELETE /player, /announce, PUT /tickrate, /gc) are unprotected."
             );
         }
         if (adminOptions.Enabled)
@@ -149,84 +147,49 @@ public sealed partial class MiaoHttpService : BackgroundService
     {
         try
         {
-            Uri? uri = context.Request.Url;
-            if (uri is null)
-            {
-                context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
-                return;
-            }
-
-            string path = uri.AbsolutePath;
-            NameValueCollection query = HttpUtility.ParseQueryString(uri.Query);
-
-            await HandleRequestAsync(path, query, context);
-        }
-        catch (Exception e)
-        {
             try
             {
-                context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            }
-            catch
-            {
-                // response may already be half-written; nothing more we can do
-            }
-            logger.LogError(AppEvents.Http, e, "Error when handling request \"{url}\" from {ep}", context.Request.RawUrl, context.Request.RemoteEndPoint);
-        }
-        finally
-        {
-            context.Response.Close();
-        }
-    }
-
-    private async Task HandleRequestAsync(string path, NameValueCollection query, HttpListenerContext context)
-    {
-        try
-        {
-            if (path == "/admin" || path.StartsWith("/admin/", StringComparison.Ordinal))
-            {
-                await HandleAdminRequestAsync(path, query, context);
-            }
-            else if (path == "/ws/minecraft")
-            {
-                await HandleMinecraftBridgeRequestAsync(query, context);
-            }
-            else if (requestHandlers.TryGetValue(path, out var handler))
-            {
-                if (!CheckApiToken(path, context))
+                Uri? uri = context.Request.Url;
+                if (uri is null)
                 {
-                    context.Response.StatusCode = (int)HttpStatusCode.Unauthorized;
-                    context.Response.ContentType = "application/json";
-                    await JsonSerializer.SerializeAsync(
-                        context.Response.OutputStream,
-                        new { error = "Missing or invalid X-Api-Token header." },
-                        jsonSerializerOptions
-                    );
+                    context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
                     return;
                 }
-                await handler(query, context);
+
+                string path = uri.AbsolutePath;
+                NameValueCollection query = HttpUtility.ParseQueryString(uri.Query);
+
+                if (path == "/admin" || path.StartsWith("/admin/", StringComparison.Ordinal))
+                    await HandleAdminRequestAsync(path, query, context);
+                else if (path == "/ws/minecraft")
+                    await HandleMinecraftBridgeRequestAsync(query, context);
+                else if (!requestHandlers.TryGetValue(path, out var handler))
+                    context.Response.StatusCode = (int)HttpStatusCode.NotFound;
+                else if (!CheckApiToken(path, context))
+                    await WriteJsonAsync(context, (int)HttpStatusCode.Unauthorized, new { error = "Missing or invalid X-Api-Token header." });
+                else
+                    await handler(query, context);
             }
-            else
+            catch (Exception e)
             {
-                context.Response.StatusCode = (int)HttpStatusCode.NotFound;
+                logger.LogError(AppEvents.Http, e, "Error while handling request \"{url}\" from {ep}.", context.Request.RawUrl, context.Request.RemoteEndPoint);
+                context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
+            }
+            finally
+            {
+                context.Response.Close();
             }
         }
         catch (Exception e)
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            logger.LogError(
-                AppEvents.Http, e,
-                "Error when handling request \"{url}\" from {ep}",
-                context.Request.RawUrl, context.Request.RemoteEndPoint
-            );
+            logger.LogError(AppEvents.Http, e, "Failed to finish request \"{url}\".", context.Request.RawUrl);
         }
     }
 
     private bool CheckApiToken(string path, HttpListenerContext context)
     {
         // only mutating endpoints are protected; /status and /metrics stay public
-        bool isProtected = path is "/player" or "/gc"
-            || (path == "/announce" && context.Request.HttpMethod == "POST");
+        bool isProtected = path is "/player" or "/gc" or "/announce" or "/tickrate";
         if (!isProtected)
             return true;
         // not configured: leave unprotected (a warning was logged at startup)

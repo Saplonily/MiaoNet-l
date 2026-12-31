@@ -38,6 +38,12 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
 
     public string? AvatarUrl { get; set; }
 
+#if !USE_CELEMIAO_AUTH
+    public bool UseExternalAvatar { get; set; }
+
+    public string AvatarPortrait { get; set; } = "madeline/normal04";
+#endif
+
 #endif
 
     #endregion
@@ -56,9 +62,17 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
 
     public bool ShowAvatar { get; set; } = true;
 
+    public AvatarShape AvatarShape { get; set; } = AvatarShape.Rectangle;
+
+    public AvatarConfig GetAvatarConfig()
+        => new(ShowAvatar, AvatarShape);
+
     public bool ShowOwnName { get; set; } = true;
 
     public bool PlayerLight { get; set; } = false;
+
+    // Config-only for now. This may appear in an advanced options menu later.
+    public bool EnableFrameInterpolation { get; set; } = true;
 
     #region UI
 
@@ -67,6 +81,12 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
         get;
         set { field = value; NotifySettingsChanged(SettingsCategory.VisualsUI); }
     } = 6;
+
+    public int PlayerListBackgroundOpacity
+    {
+        get;
+        set { field = value; NotifySettingsChanged(SettingsCategory.VisualsUI); }
+    } = 8;
 
     public int ChatUIScale
     {
@@ -86,6 +106,12 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
         set { field = value; NotifySettingsChanged(SettingsCategory.VisualsUI); }
     } = 8;
 
+    public bool BlurredBackground
+    {
+        get;
+        set { field = value; NotifySettingsChanged(SettingsCategory.VisualsUI); }
+    } = true;
+
     public int ChatTextOpacity
     {
         get;
@@ -98,13 +124,20 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
         set { field = value; NotifySettingsChanged(SettingsCategory.VisualsUI); }
     } = 8;
 
-    public int IdleChatHeight
+    public int ChatWidth
+    {
+        get;
+        set { field = value; NotifySettingsChanged(SettingsCategory.VisualsUI); }
+    } = 15;
+
+    // Store tenths so existing settings retain their proportions.
+    public float IdleChatHeight
     {
         get;
         set { field = value; NotifySettingsChanged(SettingsCategory.VisualsUI); }
     } = 4;
 
-    public int ActiveChatHeight
+    public float ActiveChatHeight
     {
         get;
         set { field = value; NotifySettingsChanged(SettingsCategory.VisualsUI); }
@@ -160,6 +193,8 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
 
     [YamlIgnore] public float PlayerListUIScaleValue => GetPowSmoothScaleValue(PlayerListUIScale);
 
+    [YamlIgnore] public float PlayerListBackgroundOpacityValue => PlayerListBackgroundOpacity / 10f;
+
     [YamlIgnore] public float ChatUIScaleValue => GetPowSmoothScaleValue(ChatUIScale);
 
     [YamlIgnore] public float PlayerOpacityValue => PlayerOpacity / 10f;
@@ -175,6 +210,8 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
     [YamlIgnore] public float ChatBackgroundOpacityValue => ChatBackgroundOpacity / 10f;
 
     [YamlIgnore] public float ChatTextOpacityValue => ChatTextOpacity / 10f;
+
+    [YamlIgnore] public float ChatWidthValue => ChatWidth / 20f;
 
     [YamlIgnore] public float IdleChatHeightValue => IdleChatHeight / 10f;
 
@@ -200,18 +237,45 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
 
     public bool PlayerInteractions { get; set; } = true;
 
+    public bool OldInteractionBehavior { get; set; }
+
     [YamlIgnore]
-    public bool LiveMode { get; set; }
+    public LiveModeOption LiveModeSetting
+    {
+        get;
+        set { field = value; NotifySettingsChanged(SettingsCategory.LiveMode); }
+    }
+
+    [YamlIgnore]
+    public bool LiveMode => LiveModeSetting == LiveModeOption.On;
 
     [YamlIgnore]
     public bool Fireworks { get; set; } = true;
 
-    // This will be saved into MiaoNet-Emotes.txt in the future
-    //[YamlIgnore]
-    public List<string> Emotes
+    public bool UseMouseInEmoteEditor { get; set; }
+
+    public List<EmoteSettings> EmoteEntries
     {
         get => field ??= [];
         set;
+    }
+
+    // Write-only properties let YamlDotNet read legacy lists without emitting them.
+    private List<string>? legacyEmotes;
+    private List<ButtonBinding>? legacyButtons;
+    public List<string> Emotes { set => legacyEmotes = value ?? []; }
+    public List<ButtonBinding> EmoteButtons { set => legacyButtons = value ?? []; }
+
+    internal bool MigrateEmotes(string[]? file)
+    {
+        if (file is null && legacyEmotes is null && legacyButtons is null)
+            return false;
+        IEnumerable<string> contents = file is not null ? file : legacyEmotes ?? EmoteEntries.Select(e => e.Content);
+        var buttons = legacyButtons ?? (legacyEmotes is null ? EmoteEntries.Select(e => e.Button).ToList() : []);
+        EmoteEntries = contents.Select((content, i) => EmoteSettings.FromLegacy(content ?? "", buttons.ElementAtOrDefault(i))).ToList();
+        legacyEmotes = null;
+        legacyButtons = null;
+        return true;
     }
 
     #endregion
@@ -238,8 +302,11 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
         }
     } = NewMessageShowingMode.ShowAll;
 
-    [YamlIgnore]
-    public ChatChannel ChatChannel { get; set; } = ChatChannel.Global;
+    public Dictionary<string, bool> ChatChannelGlobalFilters
+    {
+        get => field ??= [];
+        set;
+    } = [];
 
     #endregion
 
@@ -249,18 +316,9 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
 
     public ButtonBinding ChatCommandButton { get; set; }
 
-    public ButtonBinding PlayerListButton { get; set; }
+    public ButtonBinding ChatTabFocusButton { get; set; }
 
-    // emote 配置允许玩家手改 yaml, 所以反序列化后可能出现 null 之类的
-    // 比如玩家可能会直接把 EmoteButtons 写空 (除了 voidsd 之外真的会有人这么做吗)
-    // 目前 getter 会把 null 规范化成空列表
-    // 但这只保证列表对象非 null, 不保证其中的按键配置和 emote 配置一定完整或合法
-    // 使用方仍然需要继续处理空字符串/非法格式之类的
-    public List<ButtonBinding> EmoteButtons
-    {
-        get => field ??= [];
-        set;
-    }
+    public ButtonBinding PlayerListButton { get; set; }
 
     public ButtonBinding CreateFireworksButton { get; set; }
 
@@ -278,6 +336,8 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
 
     [YamlIgnore] public bool GroupPhotoMode { get; set; }
 
+    public bool ShownOobe { get; set; }
+
     #endregion
 
     public MiaoNetModuleSettings()
@@ -289,8 +349,8 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
     [MemberNotNull(
         nameof(ChatButton),
         nameof(ChatCommandButton),
+        nameof(ChatTabFocusButton),
         nameof(PlayerListButton),
-        nameof(EmoteButtons),
         nameof(CreateFireworksButton),
         nameof(PlayerListScrollUp),
         nameof(PlayerListScrollDown),
@@ -300,21 +360,18 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
     {
         ChatButton = new(0, Keys.T);
         ChatCommandButton = new(0, 0);
+        ChatTabFocusButton = new(0, Keys.F2);
         PlayerListButton = new(0, Keys.Tab);
-        List<ButtonBinding> bindings = new();
-        for (int i = 0; i < Emotes.Count; i++)
-            bindings.Add(new(0, i < 8 ? Keys.D1 + i : Keys.None));
-        EmoteButtons = bindings;
         CreateFireworksButton = new(0, 0);
         PlayerListScrollUp = new(0, Keys.Up);
         PlayerListScrollDown = new(0, Keys.Down);
         EmoteWheelSendEmote = new(Buttons.RightStick, 0);
     }
 
-    [MemberNotNull(nameof(Emotes))]
+    [MemberNotNull(nameof(EmoteEntries))]
     public void ResetEmotes()
     {
-        Emotes = [
+        string[] defaults = [
             "i:collectables/heartgem/0/spin",
             "i:collectables/strawberry",
             "Hi!",
@@ -324,13 +381,14 @@ public sealed class MiaoNetModuleSettings : EverestModuleSettings,
             "p:theo/yolo0 3 2 1 2 !",
             "p:granny/laugh"
         ];
+        EmoteEntries = defaults.Select((content, i) => new EmoteSettings { Content = content, Key = Keys.D1 + i }).ToList();
     }
 
     public IEnumerable<ButtonBinding> GetButtonBindings()
     {
         return [
-            ChatButton, ChatCommandButton, PlayerListButton,
-            .. EmoteButtons,
+            ChatButton, ChatCommandButton, ChatTabFocusButton, PlayerListButton,
+            .. EmoteEntries.Select(e => e.Button),
             CreateFireworksButton,
             PlayerListScrollUp, PlayerListScrollDown,
             EmoteWheelSendEmote

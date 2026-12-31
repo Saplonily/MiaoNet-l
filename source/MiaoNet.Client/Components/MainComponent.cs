@@ -11,14 +11,15 @@ namespace Celeste.Mod.MiaoNet;
 /// </summary>
 public sealed partial class MainComponent : MiaoNetComponent
 {
-    private const int MaxFollowersCount = 12;
-    private const float SendFireworksCooldown = 0.5f;
+    private const float SendFireworksCooldown = PlayerLimits.FireworksTokenIntervalMilliseconds / 1000f;
     private float sendFireworksTimer;
+    private bool inFreezeFramesSent;
 
     private readonly TokenBucket teleportBucket = new(4f, 3);
 
     private bool pendingMapChanged;
     private readonly Dictionary<int, MiaoNetGhost> ghosts;
+    private readonly Queue<(int PlayerID, PacketPlayerDashTrail Packet)> pendingDashTrails = new();
 
     private GhostNameTag? selfNameTag;
 
@@ -32,21 +33,24 @@ public sealed partial class MainComponent : MiaoNetComponent
     {
         ghosts = new();
 
-        context.PlayerLeft += Context_PlayerLeft;
-        context.FrameTick += Context_FrameTick;
-        context.PlayerLocationChanged += Context_PlayerLocationChanged;
-        context.PlayerLocationChangeResponded += Context_PlayerLocationChangeResponded;
-        context.PlayerLiveStateNotification += Context_PlayerLiveStateNotification;
-        context.PlayerGlobalFlagsChanged += Context_PlayerGlobalFlagsChanged;
-        context.PlayerCreatedFireworks += Context_PlayerCreatedFireworks;
-        context.PlayerAudioPlayed += Context_PlayerAudioPlayed;
-        context.PlayerGrabPlayer += Context_PlayerGrabPlayer;
-        context.PlayerGrabJumpOut += Context_PlayerGrabJumpOut;
-        context.SelfChannelMoved += Context_SelfChannelMoved;
-        context.PlayerChannelMoved += Context_PlayerChannelMoved;
+        context.PacketProcessor.PlayerLeft += Context_PlayerLeft;
+        context.FrameBuffer.FrameTick += Context_FrameTick;
+        context.FrameBuffer.InterpolatedFrameTick += Context_InterpolatedFrameTick;
+        context.PacketProcessor.PlayerDashTrailNotification += Context_PlayerDashTrail;
+        context.PacketProcessor.PlayerLocationChanged += Context_PlayerLocationChanged;
+        context.PacketProcessor.PlayerLocationChangeResponded += Context_PlayerLocationChangeResponded;
+        context.PacketProcessor.PlayerLiveStateNotification += Context_PlayerLiveStateNotification;
+        context.PacketProcessor.PlayerGlobalFlagsChanged += Context_PlayerGlobalFlagsChanged;
+        context.PacketProcessor.PlayerCreatedFireworks += Context_PlayerCreatedFireworks;
+        context.PacketProcessor.PlayerAudioPlayed += Context_PlayerAudioPlayed;
+        context.PacketProcessor.PlayerGrabPlayer += Context_PlayerGrabPlayer;
+        context.PacketProcessor.PlayerGrabJumpOut += Context_PlayerGrabJumpOut;
+        context.PacketProcessor.SelfChannelMoved += Context_SelfChannelMoved;
+        context.PacketProcessor.PlayerChannelMoved += Context_PlayerChannelMoved;
 
         MiaoNetModule.PlayerLocationChanged += MiaoNetModule_OnPlayerLocationChanged;
         MiaoNetModule.PlayerSoundPlayed += MiaoNetModule_PlayerSoundPlayed;
+        MiaoNetModule.PlayerDashTrailAdded += MiaoNetModule_PlayerDashTrailAdded;
         MiaoNetModule.PlayerDied += MiaoNetModule_PlayerDied;
         MiaoNetModule.PreviewPlayerRespawn += MiaoNetModule_PreviewPlayerRespawn;
     }
@@ -61,6 +65,10 @@ public sealed partial class MainComponent : MiaoNetComponent
 
     public override void OnDisconnected()
     {
+        inFreezeFramesSent = false;
+        pendingDashTrails.Clear();
+        released.Clear();
+        pendingMapChanged = false;
         foreach (var pair in ghosts)
             pair.Value.RemoveSelf();
         ghosts.Clear();
@@ -80,6 +88,7 @@ public sealed partial class MainComponent : MiaoNetComponent
     public override void Update()
     {
         base.Update();
+        ProcessPendingDashTrails();
         var settings = MiaoNetModule.Settings;
         Level? level = Engine.Scene as Level;
         Player? player = level?.Tracker.GetEntity<Player>();
@@ -112,10 +121,7 @@ public sealed partial class MainComponent : MiaoNetComponent
 
         // location update
         if (pendingMapChanged)
-        {
             SafeGuard.Assert(TryGetAndSendState(level, PlayerLocation.FetchFrom(level.Session)));
-            pendingMapChanged = false;
-        }
 
         if (player is null || player.Dead)
             return;
@@ -125,7 +131,7 @@ public sealed partial class MainComponent : MiaoNetComponent
         {
             if (selfNameTag is null)
             {
-                selfNameTag = new(player, ClientState.Self, context.ShowAvatar);
+                selfNameTag = new(player, ClientState.Self, ClientState.ShowAvatar);
                 player.Scene.Add(selfNameTag);
             }
             else if (selfNameTag.Scene != player.Scene)
@@ -133,7 +139,7 @@ public sealed partial class MainComponent : MiaoNetComponent
                 selfNameTag.RemoveSelf();
                 player.Scene.Add(selfNameTag);
             }
-            selfNameTag.Entity = player;
+            selfNameTag.ReassignPlayer(player);
         }
         else if (selfNameTag is not null)
         {
@@ -147,17 +153,35 @@ public sealed partial class MainComponent : MiaoNetComponent
         // player interactions
         UpdateInteractions(level, player);
 
-        // do not send frames when paused or in freeze frames
-        if (level.Paused || Engine.FreezeTimer > 0f)
+        // do not send frames when paused
+        if (level.Paused)
             return;
 
         PlayerState? selfState = self.State;
         if (selfState is null)
             return;
 
-        // player frame
-        if (!settings.GroupPhotoMode || level.OnInterval(1f / 2f))
-            SendPlayerFrame(player, selfState, settings.FollowersSyncMode.HasSend);
+        if (Engine.FreezeTimer > 0f)
+        {
+            if (!inFreezeFramesSent)
+            {
+                SendPlayerFrame(player, selfState, settings.FollowersSyncMode.HasSend, inFreezeFrames: true);
+                inFreezeFramesSent = true;
+            }
+            return;
+        }
+
+        if (inFreezeFramesSent)
+        {
+            SendPlayerFrame(player, selfState, settings.FollowersSyncMode.HasSend, inFreezeFrames: false);
+            inFreezeFramesSent = false;
+        }
+        else if (settings.GroupPhotoMode
+            ? level.OnInterval(Math.Max(0.5f, ClientState.FrameInterval))
+            : level.OnRawInterval(ClientState.FrameInterval))
+        {
+            SendPlayerFrame(player, selfState, settings.FollowersSyncMode.HasSend, inFreezeFrames: false);
+        }
 
         // fireworks
         if (settings.Fireworks)
@@ -173,7 +197,7 @@ public sealed partial class MainComponent : MiaoNetComponent
                     const float VMax = 248f + Radius, VSMax = VMax * VMax;
                     float initialSpeed = MathF.Sqrt(VSMin + (VSMax - VSMin) * Random.Shared.NextSingle());
                     Color color = player.Hair.Color;
-                    level.Add(new SelfFireworks(player.Position, color, initialSpeed));
+                    level.Add(new Fireworks(player.Position, color, initialSpeed, isSelf: true));
                     context.QueuePacket(new PacketCreateFireworks(color, initialSpeed));
                     sendFireworksTimer = SendFireworksCooldown;
                 }
@@ -194,7 +218,7 @@ public sealed partial class MainComponent : MiaoNetComponent
             var pf = level.Tracker.GetEntity<GroupPhotoPlatform>();
             if (MiaoNetModule.Settings.GroupPhotoMode)
             {
-                if (pf is null) 
+                if (pf is null)
                     level.Add(new GroupPhotoPlatform());
             }
             else
@@ -204,7 +228,7 @@ public sealed partial class MainComponent : MiaoNetComponent
         }
     }
 
-    private void SendPlayerFrame(Player player, PlayerState selfState, bool sendFollowers)
+    private void SendPlayerFrame(Player player, PlayerState selfState, bool sendFollowers, bool inFreezeFrames)
     {
         bool currentDashing = player.StateMachine.State is Player.StDash;
         int currentDashes = player.Dashes;
@@ -229,6 +253,9 @@ public sealed partial class MainComponent : MiaoNetComponent
         if (player.IsTired)
             stateFlags |= PlayerStateFlags.Tired;
 
+        if (inFreezeFrames)
+            stateFlags |= PlayerStateFlags.InFreezeFrames;
+
         FFlags flags = FFlags.None;
 
         if (currentDashes != selfState.Dashes)
@@ -242,7 +269,7 @@ public sealed partial class MainComponent : MiaoNetComponent
         FollowerInfoDelta[]? followerDeltas = null;
 
         List<Follower> currentFollowers = sendFollowers ? player.Leader.Followers : [];
-        followerInitials = FetchFollowerInitialsIfNeeded(selfState.FollowerInfos, player.Leader.Entity, currentFollowers, MaxFollowersCount);
+        followerInitials = FetchFollowerInitialsIfNeeded(selfState.FollowerInfos, player.Leader.Entity, currentFollowers, PlayerLimits.MaxFollowersCount);
         if (followerInitials is not null)
         {
             flags |= FFlags.HasFollowerInitials;
@@ -250,7 +277,7 @@ public sealed partial class MainComponent : MiaoNetComponent
         else if (currentFollowers.Count > 0)
         {
             flags |= FFlags.HasFollowerDeltas;
-            followerDeltas = FetchFollowerDeltas(player.Leader.Entity.Position, player.Leader.Followers, MaxFollowersCount);
+            followerDeltas = FetchFollowerDeltas(player.Leader.Entity.Position, player.Leader.Followers, PlayerLimits.MaxFollowersCount);
         }
         SafeGuard.Assert(!(flags.HasFlag(FFlags.HasFollowerInitials) && flags.HasFlag(FFlags.HasFollowerDeltas)));
 
@@ -272,13 +299,17 @@ public sealed partial class MainComponent : MiaoNetComponent
         else
             selfState.HoldableInfo = new HoldableInfo();
 
+        selfState.DetachedHoldables = CaptureDetachedHoldables(player.Scene);
+        if (selfState.DetachedHoldables.Length > 0)
+            flags |= FFlags.HasDetachedHoldables;
+
         var stateDelta = new PlayerStateDelta(
             player.Position,
             player.Sprite.CurrentAnimationID,
             (ushort)player.Sprite.CurrentAnimationFrame,
             player.Sprite.Scale,
             flags, stateFlags
-        );
+        ) { DetachedHoldables = selfState.DetachedHoldables };
 
         if (stateDelta.DashesChange)
             stateDelta.Dashes = (byte)currentDashes;
@@ -302,7 +333,14 @@ public sealed partial class MainComponent : MiaoNetComponent
         Entity entity = holdable.Entity;
         Entity holder = holdable.Holder;
         Vector2 offset = entity.Position - holder.Position;
-        Vector2? offsetN = (previous.Type != HoldableType.None && previous.Offset == offset) ? null : offset;
+        HoldableType type = entity switch
+        {
+            Glider => HoldableType.Jelly,
+            TheoCrystal => HoldableType.Theo,
+            MiaoNetGhost => HoldableType.Player,
+            _ => HoldableType.None
+        };
+        Vector2? offsetN = previous.Type == type && previous.Offset == offset ? null : offset;
 
         if (entity is Glider jelly)
         {
@@ -313,18 +351,7 @@ public sealed partial class MainComponent : MiaoNetComponent
                 spr.Scale, spr.Rotation
             );
         }
-        else if (entity is TheoCrystal)
-        {
-            return new HoldableInfo(HoldableType.Theo, offsetN);
-        }
-        else if (entity is MiaoNetGhost)
-        {
-            return new HoldableInfo(HoldableType.Player, offsetN);
-        }
-        else
-        {
-            return new HoldableInfo(HoldableType.None, null);
-        }
+        return new HoldableInfo(type, type == HoldableType.None ? null : offsetN);
     }
 
     private static FollowerInfo[]? FetchFollowerInitialsIfNeeded(FollowerInfo[] previous, Entity leader, List<Follower> followers, int take)
@@ -446,15 +473,16 @@ public sealed partial class MainComponent : MiaoNetComponent
             Dashes = (byte)player.Dashes,
             DeltaTime = Engine.DeltaTime,
             PlayerSpriteMode = player.Sprite.Mode,
-            FollowerInfos = FetchFollowerInitials(player.Leader.Entity, player.Leader.Followers, MaxFollowersCount),
+            FollowerInfos = FetchFollowerInitials(player.Leader.Entity, player.Leader.Followers, PlayerLimits.MaxFollowersCount),
             WindDirection = player.windDirection,
+            DetachedHoldables = CaptureDetachedHoldables(level),
             HoldableInfo = player.Holding is not null ? FetchHoldableInfo(player.Holding, new()) : new(),
             StateFlags = stateFlags
         };
 
-        ClientState.SelfState = initialState;
-        PacketPlayerLocationChanged p = new(location, initialState);
-        context.QueuePacket(p);
+        ClientState.SelfState = initialState.Clone();
+        pendingMapChanged = false;
+        context.QueuePacket(new PacketPlayerLocationChanged(ClientState.LocalMapEpoch, location, initialState));
         return true;
     }
 
@@ -463,55 +491,47 @@ public sealed partial class MainComponent : MiaoNetComponent
     {
         if (!HasState)
             return;
-        var changeResult = ClientState.OnPlayerLocationChanged(location);
+        var state = ClientState;
+        var changeResult = state.OnPlayerLocationChanged(location, forceFullChange);
         bool fullSync = forceFullChange || changeResult is PlayerLocation.ChangeResult.FullSync;
         if (changeResult is PlayerLocation.ChangeResult.None && !fullSync)
             return;
 
         TryDisableGroupPhotoModeAndTip();
-
+        int epoch = state.LocalMapEpoch;
         if (fullSync)
         {
+            context.FrameBuffer.Clear();
+            pendingMapChanged = false;
             Level? level = Engine.Scene as Level;
+            CleanUpWatching();
             CleanUpGhosts(level);
             CleanUpInteractions(level);
 
             if (location.IsInMap)
             {
-                if (level is not null)
+                if (level is not null && !TryGetAndSendState(level, location))
                 {
                     // we assume player will at least exists in 2 frames...
-                    if (!TryGetAndSendState(level, location))
+                    level.OnEndOfFrame += () =>
                     {
-                        level.OnEndOfFrame += () =>
-                        {
-                            bool sentState = TryGetAndSendState(level, location);
-                            SafeGuard.Assert(sentState);
-                        };
-                    }
+                        if (context.ClientState == state && state.LocalMapEpoch == epoch && state.SelfState is null)
+                            SafeGuard.Assert(TryGetAndSendState(level, state.Self.Location));
+                    };
                 }
                 else if (Engine.Scene is LevelLoader)
                 {
-                    if (pendingMapChanged)
-                        Logger.Warn(LT.MiaoNet, "pendingMapChanged is still true, is this a bug?");
                     pendingMapChanged = true;
-                }
-                else
-                {
-                    ClientState.SelfState = null;
                 }
             }
             else
             {
-                context.QueuePacket(new PacketPlayerLocationChanged(location, null));
+                context.QueuePacket(new PacketPlayerLocationChanged(epoch, location, null));
             }
-
-            foreach (var pair in ClientState.Players)
-                pair.Value.State = null;
         }
-        else
+        else if (state.SelfState is not null)
         {
-            context.QueuePacket(new PacketPlayerLocationChanged(location, null));
+            context.QueuePacket(new PacketPlayerLocationChanged(epoch, location, null));
         }
 
         void TryDisableGroupPhotoModeAndTip()
@@ -534,26 +554,18 @@ public sealed partial class MainComponent : MiaoNetComponent
         ghosts.Clear();
     }
 
-    private void Context_PlayerLocationChanged(OnlinePlayer player, PacketPlayerLocationChangedNotification packet)
+    private void Context_PlayerLocationChanged(OnlinePlayer player, bool roomOnly)
     {
-        Logger.Debug(LT.MiaoNet, $"LocationChanging: {player.Info.Name} to {packet.Location}");
-        if (Engine.Scene is not Level level)
-            return;
-
-        bool roomOnly = packet.InitialState is null
-            && packet.Location.IsInMap
-            && ClientState.Self.Location.Map == packet.Location.Map;
-
-        if (roomOnly)
-            return;
-        HandleLocationChanging(level, player);
+        Logger.Debug(LT.MiaoNet, $"Location changing: {player.Info.Name} -> {player.Location}");
+        if (!roomOnly && Engine.Scene is Level level)
+            HandleLocationChanging(level, player);
     }
 
     private void Context_PlayerLocationChangeResponded(PacketPlayerLocationChangedResponse packet)
     {
         if (Engine.Scene is not Level level)
             return;
-        Logger.Debug(LT.MiaoNet, $"LocationChangeResponding: Players count = {packet.Players.Count}");
+        Logger.Debug(LT.MiaoNet, $"Responding to the location change with {packet.Players.Count} players.");
         CleanUpGhosts(level);
         foreach (var item in packet.Players)
         {
@@ -562,23 +574,35 @@ public sealed partial class MainComponent : MiaoNetComponent
         }
     }
 
-    private void Context_FrameTick(OnlinePlayer player, PlayerStateDelta delta)
+    private void Context_InterpolatedFrameTick(OnlinePlayer player, InterpolatedFrame frame)
     {
-        if (Engine.Scene is not Level level)
+        if (Engine.Scene is not Level || !ghosts.TryGetValue(player.ID, out MiaoNetGhost? ghost))
             return;
-        ApplyFrame(level, player.ID, delta);
+
+        ghost.InterpolateDetachedHoldables(frame);
+        if (frame.InterpolatePlayer)
+        {
+            ApplyPosition(ghost, frame.Position);
+            ghost.InterpolateFollowers(frame);
+        }
     }
 
-    private void ApplyFrame(Level level, int playerID, PlayerStateDelta delta)
+    private static void ApplyPosition(MiaoNetGhost ghost, Vector2 position)
     {
-        if (!ghosts.TryGetValue(playerID, out MiaoNetGhost? ghost))
+        if (!ghost.BeingHeldLocally)
+            ghost.Position = position;
+    }
+
+    private void Context_FrameTick(OnlinePlayer player, PlayerStateDelta delta)
+    {
+        int playerID = player.ID;
+        if (Engine.Scene is not Level level || !ghosts.TryGetValue(playerID, out MiaoNetGhost? ghost))
             return;
 
-        if (!ghost.BeingHeldLocally)
-            ghost.Position = delta.Position;
-
+        ApplyPosition(ghost, delta.Position);
         // hmmm can we avoid these tons of updates?
 
+        ghost.UpdateInFreezeFrames(delta.StateFlags.HasFlag(PlayerStateFlags.InFreezeFrames));
         ghost.UpdateInteractions(delta.StateFlags.HasFlag(PlayerStateFlags.Interactions));
         ghost.UpdateSprite(delta.Animation, delta.AnimationFrame, delta.StateFlags.HasFlag(PlayerStateFlags.FacingLeft), delta.Scale);
         if (delta.HasHoldable)
@@ -603,6 +627,7 @@ public sealed partial class MainComponent : MiaoNetComponent
         {
             ghost.UpdateNoHoldable();
         }
+        ghost.UpdateDetachedHoldables(delta.DetachedHoldables);
         if (delta.HasFollowerInitials)
             ghost.OnFollowerInitials(delta.FollowerInitials);
         else if (delta.HasFollowerDeltas)
@@ -624,19 +649,13 @@ public sealed partial class MainComponent : MiaoNetComponent
     {
         if (Engine.Scene is not Level level)
             return;
-        if (!ClientState.Self.ShouldSyncFrom(player))
-            return;
-        if (!ghosts.Remove(player.ID, out MiaoNetGhost? ghost))
-        {
-            Logger.Warn(LT.MiaoNet, $"Try removing the ghost of player({player.Info}) but it doesn't exist.");
-            return;
-        }
-        level.CompletelyRemove(ghost);
+        if (ghosts.Remove(player.ID, out MiaoNetGhost? ghost))
+            level.CompletelyRemove(ghost);
     }
 
     private void MiaoNetModule_PreviewPlayerRespawn(Player player, Level level, bool fromSL)
     {
-        if (!HasState)
+        if (!HasState || Engine.Scene is LevelLoader)
             return;
         var state = ClientState.SelfState;
         if (state is null)
@@ -659,8 +678,8 @@ public sealed partial class MainComponent : MiaoNetComponent
         if (!HasState)
             return;
         CleanUpInteractions(player.SceneAs<Level>());
-        var state = ClientState.SelfState!;
-        if (!state.StateFlags.HasFlag(PlayerStateFlags.Dead))
+        var state = ClientState.SelfState;
+        if (state is not null && !state.StateFlags.HasFlag(PlayerStateFlags.Dead))
         {
             state.StateFlags |= PlayerStateFlags.Dead;
             PacketPlayerLiveState packet = new(LiveStateType.Die, direction);
@@ -679,7 +698,7 @@ public sealed partial class MainComponent : MiaoNetComponent
         }
         else
         {
-            Logger.Warn(LT.MiaoNetSync, $"Live state notified but ghost does not exists for {player.Info}");
+            Logger.Warn(LT.MiaoNetSync, $"Received a live state for {player.Info}, but the ghost does not exist.");
         }
     }
 
@@ -712,13 +731,39 @@ public sealed partial class MainComponent : MiaoNetComponent
         context.QueuePacket(new PacketPlayerPlayedAudio(new(sound, param, value)));
     }
 
+    private void MiaoNetModule_PlayerDashTrailAdded(Vector2 position, Vector2 scale, Color color)
+    {
+        if (!HasState)
+            return;
+        context.QueuePacket(new PacketPlayerDashTrail(position, scale, color));
+    }
+
+    private void Context_PlayerDashTrail(OnlinePlayer player, PacketPlayerDashTrail packet)
+        => pendingDashTrails.Enqueue((player.ID, packet));
+
+    private void ProcessPendingDashTrails()
+    {
+        if (pendingDashTrails.Count == 0)
+            return;
+
+        if (Engine.Scene is not Level level || level.Paused)
+        {
+            pendingDashTrails.Clear();
+            return;
+        }
+
+        while (pendingDashTrails.TryDequeue(out var pending))
+            if (ghosts.TryGetValue(pending.PlayerID, out MiaoNetGhost? ghost))
+                ghost.AddDashTrail(pending.Packet.Position, pending.Packet.Scale, pending.Packet.Color);
+    }
+
     private void Context_PlayerAudioPlayed(OnlinePlayer player, PlayerPlayedAudio audio)
     {
         // TODO check this packet is sent "legally" server-side
         // TODO and also, we need to introduce player global settings
         if (!ghosts.TryGetValue(player.ID, out var ghost))
         {
-            Logger.Warn(LT.MiaoNetSync, $"Received player {player.Info} played audio {audio.Event} but no ghost found.");
+            Logger.Warn(LT.MiaoNetSync, $"Received played audio {audio.Event} from {player.Info}, but no ghost was found.");
             return;
         }
 
@@ -728,22 +773,22 @@ public sealed partial class MainComponent : MiaoNetComponent
             ghost.OnPlayAudio(audio.Event);
     }
 
-    private void Context_PlayerChannelMoved(OnlinePlayer player, PacketPlayerChannelMovedNotification notification)
+    private void Context_PlayerChannelMoved(OnlinePlayer player)
     {
         if (Engine.Scene is not Level level)
             return;
         HandleLocationChanging(level, player);
     }
 
-    private void Context_SelfChannelMoved(PacketPlayerChannelMovedResponse response)
+    private void Context_SelfChannelMoved()
     {
         if (Engine.Scene is not Level level)
             return;
         CleanUpGhosts(level);
-        if (response.Players is not null)
+        foreach (var player in ClientState.SelfChannel.Players)
         {
-            foreach (var p in response.Players)
-                HandleLocationChanging(level, ClientState.GetPlayer(p.PlayerID));
+            if (player.State is not null)
+                HandleLocationChanging(level, player);
         }
     }
 
@@ -758,13 +803,13 @@ public sealed partial class MainComponent : MiaoNetComponent
         }
         if (other.State is not null && other.Location.IsInMap)
         {
-            ghosts[other.ID] = ghost = new(other, context.ShowAvatar);
+            ghosts[other.ID] = ghost = new(other, ClientState.ShowAvatar);
             level.Add(ghost);
-            Logger.Debug(LT.MiaoNet, $"Created ghost for {other.Info}");
+            Logger.Debug(LT.MiaoNet, $"Created a ghost for {other.Info}.");
         }
         else
         {
-            Logger.Debug(LT.MiaoNet, $"Removed ghost for {other.Info}");
+            Logger.Debug(LT.MiaoNet, $"Removed the ghost of {other.Info}.");
         }
     }
 

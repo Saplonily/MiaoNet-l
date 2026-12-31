@@ -1,4 +1,4 @@
-// 将论坛头像的首帧规范化为游戏可直接加载的透明 PNG。
+using MiaoNet.ClientShared;
 using OneImage;
 using Image = OneImage.Image;
 
@@ -6,8 +6,7 @@ namespace Celeste.Mod.MiaoNet;
 
 internal static class AvatarImage
 {
-    internal const int MaxBytes = 5 * 1024 * 1024;
-    private const int MaxDimension = 4096;
+    private const int MaxDimension = AvatarDownloadPolicy.MaxImageDimension;
 
     private static readonly LoadOptions Options = new()
     {
@@ -25,7 +24,7 @@ internal static class AvatarImage
 
     public static byte[] ToPng(ReadOnlyMemory<byte> source)
     {
-        if (source.Length is 0 or > MaxBytes)
+        if (source.Length is 0 or > AvatarDownloadPolicy.MaxDownloadBytes)
             throw new InvalidDataException("头像文件为空或超过大小限制。");
 
         try

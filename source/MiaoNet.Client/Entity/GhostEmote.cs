@@ -3,9 +3,10 @@ using MiaoNet.Shared;
 
 namespace Celeste.Mod.MiaoNet;
 
-public sealed class GhostEmote : MiaoNetEntity
+public sealed class GhostEmote : MiaoNetHudEntity
 {
     public const float FixedSize = 128f;
+    internal const int HeightAboveFeet = 22;
 
     private float timer;
     private float popupAlpha = 1f;
@@ -13,25 +14,27 @@ public sealed class GhostEmote : MiaoNetEntity
     private readonly Entity target;
 
     private readonly BakedEmoteData? emote;
-    private readonly string? text;
+    private readonly ChatText? text;
 
-    private GhostEmote(Entity target)
+    public override Vector2 HudCenter => SceneAs<Level>().WorldToScreen(target.Center - Vector2.UnitY * HeightAboveFeet);
+
+    private GhostEmote(Entity target, bool isOnSelf)
+        : base(isOnSelf)
     {
-        Tag = MiaoNetTag.Hud;
         this.target = target;
         Add(new Coroutine(Routine()));
     }
 
-    public GhostEmote(Entity target, BakedEmoteData emote)
-        : this(target)
+    public GhostEmote(Entity target, BakedEmoteData emote, bool isOnSelf)
+        : this(target, isOnSelf)
     {
         this.emote = emote;
     }
 
-    public GhostEmote(Entity target, string text)
-        : this(target)
+    public GhostEmote(Entity target, string text, bool isOnSelf)
+        : this(target, isOnSelf)
     {
-        this.text = text;
+        this.text = ChatText.Create(text, Color.White, ChatTextStyle.Outline);
     }
 
     public override void Update()
@@ -73,36 +76,41 @@ public sealed class GhostEmote : MiaoNetEntity
         yield break;
     }
 
-    public override void Render()
+    public override void HudRender()
+        => HudRender(1f);
+
+    public override void HudRender(float opacity)
     {
-        base.Render();
-        float baseAlpha = MiaoNetModule.Settings.EmoteOpacityValue;
+        float baseAlpha = MiaoNetModule.Settings.EmoteOpacityValue * opacity;
         float baseScale = SceneAs<Level>().Zoom;
+        Vector2 position = SceneAs<Level>().WorldToScreen(target.Position - Vector2.UnitY * HeightAboveFeet);
+        DrawAt(position, emote?.Sample(timer), text, baseScale, baseAlpha, popupScale, popupAlpha);
+    }
+
+    internal static void DrawAt(Vector2 position, MTexture? texture, ChatText? text, float baseScale, float baseAlpha, float popupScale, float popupAlpha, bool clamp = true)
+    {
         const float Margin = 8f;
-
-        Vector2 position = target.Position;
-        // - name offset - popup offset
-        position.Y -= 16f + 6f;
-        position = SceneAs<Level>().WorldToScreen(position);
-
-        if (emote is not null)
+        if (texture is not null)
         {
-            var texture = emote.Sample(timer);
             float scale = baseScale * FixedSize / Math.Max(texture.Width, texture.Height);
-            Vector2 size = new Vector2(texture.Width, texture.Height) * popupScale * scale;
-            position = ScreenClamper.ClampIntoScreen(position, size, new Vector2(1f / 2f, 1f), Margin);
+            if (clamp)
+            {
+                Vector2 size = new Vector2(texture.Width, texture.Height) * popupScale * scale;
+                position = ScreenClamper.ClampIntoScreen(position, size, new Vector2(0.5f, 1f), Margin);
+            }
             texture.DrawJustified(position, new Vector2(0.5f, 1f), Color.White * baseAlpha * popupAlpha, popupScale * scale);
         }
         else
         {
             SafeGuard.Assert(text is not null);
-            Vector2 size = MiaoNetFont.Measure(text);
+            Vector2 size = new(MiaoNetFont.Measure(text), MiaoNetFont.ENZhsLineHeight);
             float scale = baseScale * Math.Max(
                 Math.Min(1f, FixedSize * 4f / size.X), // for longer text
                 (FixedSize / Math.Max(size.X, size.Y)) // for shorter text
             );
-            position = ScreenClamper.ClampIntoScreen(position, size * popupScale * scale, new Vector2(1f / 2f, 1f), Margin);
-            MiaoNetFont.DrawOutlineBottomCentered(text, position, Vector2.One * popupScale * scale, Color.White * baseAlpha * popupAlpha);
+            if (clamp)
+                position = ScreenClamper.ClampIntoScreen(position, size * popupScale * scale, new Vector2(0.5f, 1f), Margin);
+            MiaoNetFont.Draw(text, position, new Vector2(0.5f, 1f), Vector2.One * popupScale * scale, baseAlpha * popupAlpha);
         }
     }
 }

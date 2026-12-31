@@ -2,9 +2,7 @@ namespace MiaoNet.Shared;
 
 public enum ChatMessageType : byte
 {
-    Chat,
-    MapChat,
-    ChannelChat,
+    Channel,
     PrivateMessage,
     Server,
     ServerChat
@@ -12,20 +10,31 @@ public enum ChatMessageType : byte
 
 public sealed class PacketChatMessage : IContextlessPacket<PacketChatMessage>
 {
-    public DateTime DateTime { get; set; }
+    public DateTime DateTime { get; }
 
-    public ChatMessageType Type { get; set; }
+    public ChatMessageType Type { get; }
 
-    public int? SourcePlayer { get; set; }
+    public int? ChatChannelID { get; }
 
-    public string Content { get; set; }
+    public int? SourcePlayer { get; }
 
-    public PacketChatMessage(DateTime dateTime, ChatMessageType type, int? sourcePlayer, string content)
+    public string Content { get; }
+
+    public PacketChatMessage(
+        DateTime dateTime,
+        ChatMessageType type,
+        int? chatChannelID,
+        int? sourcePlayer,
+        string content
+    )
     {
-        if (type is not ChatMessageType.Server)
+        if (type is ChatMessageType.Channel)
+            SafeGuard.Assert(chatChannelID is not null);
+        if (type is ChatMessageType.PrivateMessage)
             SafeGuard.Assert(sourcePlayer is not null);
         DateTime = dateTime;
         Type = type;
+        ChatChannelID = chatChannelID;
         SourcePlayer = sourcePlayer;
         Content = content;
     }
@@ -34,7 +43,8 @@ public sealed class PacketChatMessage : IContextlessPacket<PacketChatMessage>
         => new(
             reader.ReadDateTime(),
             (ChatMessageType)reader.ReadByte(),
-            reader.ReadBoolean() ? reader.ReadInt32() : null,
+            reader.ReadBoolean() ? reader.Read7BitEncodedInt() : null,
+            reader.ReadBoolean() ? reader.Read7BitEncodedInt() : null,
             reader.ReadString()
         );
 
@@ -42,10 +52,19 @@ public sealed class PacketChatMessage : IContextlessPacket<PacketChatMessage>
     {
         writer.Write(DateTime);
         writer.Write((byte)Type);
+        if (ChatChannelID.HasValue)
+        {
+            writer.Write(true);
+            writer.Write7BitEncodedInt(ChatChannelID.Value);
+        }
+        else
+        {
+            writer.Write(false);
+        }
         if (SourcePlayer.HasValue)
         {
             writer.Write(true);
-            writer.Write((int)SourcePlayer);
+            writer.Write7BitEncodedInt(SourcePlayer.Value);
         }
         else
         {
@@ -57,28 +76,28 @@ public sealed class PacketChatMessage : IContextlessPacket<PacketChatMessage>
 
 public sealed class PacketSendChatMessage : IContextlessPacket<PacketSendChatMessage>
 {
-    public ChatChannel ChatChannel { get; }
+    public int ChatChannelID { get; }
 
     public string Content { get; }
 
-    public PacketSendChatMessage(ChatChannel chatChannel, string content)
+    public PacketSendChatMessage(int chatChannelID, string content)
     {
-        ChatChannel = chatChannel;
+        ChatChannelID = chatChannelID;
         Content = content;
     }
 
     public void Serialize(ref RefBinaryWriter writer)
     {
-        writer.Write((byte)ChatChannel);
+        writer.Write7BitEncodedInt(ChatChannelID);
         writer.Write(Content);
     }
 
     public static PacketSendChatMessage Deserialize(ref RefBinaryReader reader)
-        => new((ChatChannel)reader.ReadByte(), reader.ReadString());
+        => new(reader.Read7BitEncodedInt(), reader.ReadString());
 }
 
 public sealed class PacketSendPrivateChatMessage :
-    PacketRequest<PacketSendPrivateChatMessageResponse>,
+    IPacketRequest<PacketSendPrivateChatMessageResponse>,
     IContextlessPacket<PacketSendPrivateChatMessage>
 {
     public int TargetPlayerID { get; }
@@ -91,22 +110,20 @@ public sealed class PacketSendPrivateChatMessage :
         Content = content;
     }
 
-    public override void Serialize(ref RefBinaryWriter writer)
+    public void Serialize(ref RefBinaryWriter writer)
     {
-        writer.Write(RequestID);
-        writer.Write(TargetPlayerID);
+        writer.Write7BitEncodedInt(TargetPlayerID);
         writer.Write(Content);
     }
 
     public static PacketSendPrivateChatMessage Deserialize(ref RefBinaryReader reader)
     {
-        int reqID = reader.ReadInt32();
-        return new(reader.ReadInt32(), reader.ReadString()) { RequestID = reqID };
+        return new(reader.Read7BitEncodedInt(), reader.ReadString());
     }
 }
 
 public sealed class PacketSendPrivateChatMessageResponse :
-    PacketResponse,
+    IPacketResponse,
     IContextlessPacket<PacketSendPrivateChatMessageResponse>
 {
     public enum SendResult
@@ -126,16 +143,14 @@ public sealed class PacketSendPrivateChatMessageResponse :
         Result = result;
     }
 
-    public override void Serialize(ref RefBinaryWriter writer)
+    public void Serialize(ref RefBinaryWriter writer)
     {
-        writer.Write(RequestID);
         writer.Write(DateTime);
         writer.Write((byte)Result);
     }
 
     public static PacketSendPrivateChatMessageResponse Deserialize(ref RefBinaryReader reader)
     {
-        int reqID = reader.ReadInt32();
-        return new(reader.ReadDateTime(), (SendResult)reader.ReadByte()) { RequestID = reqID };
+        return new(reader.ReadDateTime(), (SendResult)reader.ReadByte());
     }
 }

@@ -2,12 +2,14 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <UseLocalhostPfx>true</UseLocalhostPfx>
+    <DefineConstants>$(DefineConstants);USE_LOCALHOST_PFX</DefineConstants>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <DefineConstants>$(DefineConstants);MIAO_SERVER</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.10.0" />
     <PackageReference Include="MSTest" Version="4.0.1" />
     <PackageReference Include="RecursiveAI.OneImage" Version="1.16.0" />
   </ItemGroup>
@@ -17,23 +19,65 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\MiaoNet.Client\Command\CommandParser.cs" LinkBase="0-Shared/Command" />
-    <Compile Include="..\MiaoNet.Client\Command\CommandSegmentType.cs" LinkBase="0-Shared/Command" />
+        <Compile Include="..\MiaoNet.Client\Game\EmoteEditor\CustomUI\EditorCommand.cs" LinkBase="0-Shared/EmoteEditor" />
+        <Compile Include="..\MiaoNet.Client\Game\EmoteEditor\CustomUI\EditorNavigation.cs" LinkBase="0-Shared/EmoteEditor" />
+        <Compile Include="..\MiaoNet.Client\Game\EmoteEditor\EmoteAtlasFolder.cs" LinkBase="0-Shared/EmoteEditor" />
+        <Compile Include="..\MiaoNet.Client\Game\EmoteEditor\EmoteEditorDraft.cs" LinkBase="0-Shared/EmoteEditor" />
+        <Compile Include="..\MiaoNet.Client\Companion\*.cs" LinkBase="0-Shared/Companion" />
+        <EmbeddedResource Include="..\MiaoNet.Client\Companion\*.html;..\MiaoNet.Client\Companion\*.js;..\MiaoNet.Client\Companion\*.css" LogicalName="Companion.%(Filename)%(Extension)" />
+    <Compile Include="..\MiaoNet.Client\Components\ChatSendTarget.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.Client\Connection\MainThreadRequestAdapter.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.Client\Connection\ClientPacketProcessor.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.Client\Connection\PlayerFrameBuffer.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.Client\Data\ClientState.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.Client\Data\OnlineChannel.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.Client\Data\OnlinePlayer.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.Client\Game\Settings\AvatarShape.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.Client\Game\Settings\AvatarConfig.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.Client\Misc\AvatarShapeMask.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.Client\Misc\LogTags.cs" LinkBase="0-Shared" />
     <Compile Include="..\MiaoNet.Client\Command\MiaoNetCommand.cs" LinkBase="0-Shared/Command" />
     <Compile Include="..\MiaoNet.Client\Misc\SR.cs" LinkBase="0-Shared/Command" />
     <Compile Include="..\MiaoNet.Client\Misc\PFormat.cs" LinkBase="0-Shared" />
     <Compile Include="..\MiaoNet.Client\Misc\AvatarImage.cs" LinkBase="0-Shared" />
-    <Compile Include="..\MiaoNet.Client\Misc\AvatarCache.cs" LinkBase="0-Shared" />
-    <Compile Include="..\MiaoNet.ClientShared\ConnectionLifecycleCoordinator.cs" LinkBase="0-Shared" />
     <Compile Include="..\MiaoNet.ClientShared\NameTextureCache.cs" LinkBase="0-Shared" />
     <Compile Include="..\MiaoNet.Client\Data\PlayerName.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.ClientShared\Session\*.cs" LinkBase="0-Shared/Session" />
+    <Compile Include="..\MiaoNet.ClientShared\NetMod\*.cs" LinkBase="0-Shared/NetMod" />
+    <Compile Include="..\MiaoNet.ClientShared\Request\*.cs" LinkBase="0-Shared/Request" />
     <Compile Include="..\MiaoNet.ClientShared\BestEffortCleanup.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.ClientShared\Avatar\*.cs" LinkBase="0-Shared/Avatar" />
+    <Compile Include="..\MiaoNet.ClientShared\ClientPacketDispatcher.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.ClientShared\SR.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.ClientShared\MiaoServerConnection.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.ClientShared\SingleThreadedSynchronizationContext.cs" LinkBase="0-Shared" />
+    <Compile Include="..\MiaoNet.ClientShared\MiaoSslException.cs" LinkBase="0-Shared" />
     <Compile Include="..\MiaoNet.Shared\SafeGuard.cs" LinkBase="0-Shared/Command" />
-    <Compile Include="..\ChatInputBox\ChatInputBox\ChatText*.cs" LinkBase="0-Shared/ChatInputBox" />
+    <Compile Include="..\MiaoNet.Client\Chat\ChatScroll.cs" LinkBase="0-Shared/Chat" />
+    <Compile Include="..\MiaoNet.Client\Chat\ChatUILayout.cs" LinkBase="0-Shared/Chat" />
+    <Compile Include="..\MiaoNet.Client\Chat\ChatText*.cs" LinkBase="0-Shared/Chat" />
+    <Compile Include="..\MiaoNet.Client\Chat\TextInputViewport.cs" LinkBase="0-Shared/Chat" />
+    <Compile Include="..\MiaoNet.Client\Data\ChatMentionColorizer.cs" LinkBase="0-Shared/ChatInput" />
+    <Compile Include="..\MiaoNet.Client\Parsing\ChatFreeTextScanner.cs" LinkBase="0-Shared/Parsing" />
+    <Compile Include="..\MiaoNet.Client\Parsing\ChatInputDiagnostic.cs" LinkBase="0-Shared/Parsing" />
+    <Compile Include="..\MiaoNet.Client\Parsing\ChatInputParser.cs" LinkBase="0-Shared/Parsing" />
+    <Compile Include="..\MiaoNet.Client\Parsing\ChatInputSpan.cs" LinkBase="0-Shared/Parsing" />
+    <Compile Include="..\MiaoNet.Client\Parsing\ChatLexeme.cs" LinkBase="0-Shared/Parsing" />
+    <Compile Include="..\MiaoNet.Client\Parsing\CommandParser.cs" LinkBase="0-Shared/Parsing" />
+    <Compile Include="..\MiaoNet.Client\Parsing\CommandSegmentType.cs" LinkBase="0-Shared/Parsing" />
+    <Compile Include="..\MiaoNet.Client\Parsing\ParsedArgument.cs" LinkBase="0-Shared/Parsing" />
+    <Compile Include="..\MiaoNet.Client\Parsing\ParsedChatInput.cs" LinkBase="0-Shared/Parsing" />
+    <Compile Include="..\MiaoNet.Client\Parsing\TextSpan.cs" LinkBase="0-Shared/Parsing" />
   </ItemGroup>
 
   <ItemGroup>
+    <Using Include="MiaoNet.Shared.Color" Alias="Color" />
     <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The client validates the embedded localhost certificate in Debug builds. -->
+    <EmbeddedResource Include="..\localhost.pfx" LogicalName="localhost.pfx" />
   </ItemGroup>
 
 </Project>

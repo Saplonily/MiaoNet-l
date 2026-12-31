@@ -6,21 +6,27 @@ namespace MiaoNet.Server;
 [DebuggerDisplay("{Info} at {Location}")]
 public sealed class ServerPlayer
 {
+    private const int ModBytesPerMillisecond = 128;
     private readonly TokenBucket fireworksTokenBucket;
+    private readonly TokenBucket modTraffic = new(interval: 8, capacity: 250);
 
-    public ServerChannel Channel { get; set; }
+    internal int[] ProtocolIDs { get; set; } = [];
+
+    internal IPlayerEndpoint Endpoint { get; }
+
+    public ServerChannel Channel { get; internal set; }
 
     public int ID { get; }
 
     public PlayerInfo Info { get; }
 
-    public PlayerLocation Location { get; set; }
+    public LanguageCode LanguageCode { get; }
 
-    public PlayerState? State { get; set; }
+    public override string ToString() => $"{Info}(id: {ID})";
 
-    public PlayerGraphicsInfo? GraphicsInfo { get; set; }
+    public PlayerLocation Location { get; internal set; }
 
-    public PlayerGlobalFlags GlobalFlags { get; set; }
+    public PlayerState? State { get; internal set; }
 
     private int lastPing = -1;
 
@@ -31,20 +37,31 @@ public sealed class ServerPlayer
     public int LastPing
     {
         get => Volatile.Read(ref lastPing);
-        set => Volatile.Write(ref lastPing, value);
+        internal set => Volatile.Write(ref lastPing, value);
     }
 
-    public ServerPlayer(ServerChannel channel, int id, PlayerInfo info)
-    {
-        fireworksTokenBucket = new(500, 500 * 3);
+    public PlayerGraphicsInfo? GraphicsInfo { get; internal set; }
 
+    public PlayerGlobalFlags GlobalFlags { get; internal set; }
+
+    internal ServerPlayer(ServerChannel channel, int id, PlayerInfo info, LanguageCode languageCode, IPlayerEndpoint endpoint)
+    {
+        fireworksTokenBucket = new(
+            PlayerLimits.FireworksTokenIntervalMilliseconds,
+            PlayerLimits.FireworksBurstCapacity
+        );
         Channel = channel;
         ID = id;
         Info = info;
+        LanguageCode = languageCode;
+        Endpoint = endpoint;
         Location = PlayerLocation.Empty;
     }
 
     // no concurrent needed
     public bool TryConsumeFireworksToken()
         => fireworksTokenBucket.TryConsume();
+
+    internal bool TryConsumeModTraffic(int payloadSize)
+        => modTraffic.TryConsume((payloadSize + ModBytesPerMillisecond - 1) / ModBytesPerMillisecond);
 }

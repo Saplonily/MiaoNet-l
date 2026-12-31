@@ -5,7 +5,7 @@ namespace Celeste.Mod.MiaoNet;
 
 public sealed partial class PlayerListComponent
 {
-    private sealed class PlayerListChannelEntry
+    internal sealed class PlayerListChannelEntry
     {
         public readonly OnlineChannel Channel;
         public readonly List<PlayerListEntry> Players;
@@ -28,5 +28,10 @@ public sealed partial class PlayerListComponent
                 Players.Count
             );
         }
+        
+        public float HeaderWidth;
+
+        public void Measure(float scale)
+            => HeaderWidth = MiaoNetFont.Measure(Header).X * scale;
     }
 }

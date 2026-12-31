@@ -21,20 +21,20 @@ public sealed class PacketFramingTests
         PlayerInfo plain = new(44, "Steve", "Minecraft", "", Color.White);
         var players = new PacketClientInitial.Player[]
         {
-            new(1, 43, other, PlayerLocation.Empty, default),
-            new(1, 44, plain, PlayerLocation.Empty, default)
+            new(1, 43, other, PlayerLocation.Empty, default, [1]),
+            new(1, 44, plain, PlayerLocation.Empty, default, [])
         };
-        byte[] initial = WriteFrame(new PacketClientInitial(1, 42, self, [], players, new("", ""), "欢迎"));
-        byte[] joined = WriteFrame(new PacketPlayerJoined(2, 45, other));
+        byte[] initial = WriteFrame(new PacketClientInitial(1, 42, self, [], [], players, new("", ""), "欢迎", [1]));
+        byte[] joined = WriteFrame(new PacketPlayerJoined(2, 45, other, [1]));
         using var stream = new MemoryStream([.. initial, .. joined]);
-        var first = await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None) as PacketClientInitial;
+        var first = (await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None))?.Packet as PacketClientInitial;
         Assert.IsNotNull(first);
         Assert.AreEqual(GradientDirection.Horizontal, first.SelfPlayerInfo.Gradient?.Direction);
         Assert.AreEqual(4, first.Players.First().PlayerInfo.Gradient?.Stops.Length);
         Assert.IsNull(first.Players.Last().PlayerInfo.Gradient);
         Assert.AreEqual("Steve", first.Players.Last().PlayerInfo.Name);
         Assert.AreEqual("欢迎", first.JoinMessage);
-        var second = await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None) as PacketPlayerJoined;
+        var second = (await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None))?.Packet as PacketPlayerJoined;
         Assert.IsNotNull(second);
         Assert.AreEqual(GradientDirection.Vertical, second.PlayerInfo.Gradient?.Direction);
         Assert.AreEqual(stream.Length, stream.Position);
@@ -43,12 +43,27 @@ public sealed class PacketFramingTests
     [TestMethod]
     public async Task InvalidNameGradientIsRejectedByThePacketReader()
     {
-        byte[] frame = WriteFrame(new PacketPlayerJoined(1, 2, new(3, "A", "", "", Color.White)));
-        frame[^1] = 3;
+        byte[] frame = WriteFrame(new PacketPlayerJoined(1, 2, new(3, "A", "", "", Color.White), []));
+        frame[^2] = 3; // Gradient mode precedes the empty protocol ID list.
         using var stream = new MemoryStream(frame);
         await Assert.ThrowsExactlyAsync<InvalidPacketDataException>(
             () => PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None).AsTask()
         );
+    }
+
+    [TestMethod]
+    [DataRow(127)]
+    [DataRow(128)]
+    [DataRow(int.MaxValue)]
+    public async Task MapEpochRoundTripsOnEntryAndSnapshot(int epoch)
+    {
+        PlayerLocation debug = new("map", AreaMode.Normal, string.Empty);
+        using var entry = new MemoryStream(WriteFrame(new PacketPlayerLocationChanged(epoch, debug, null)));
+        using var snapshot = new MemoryStream(WriteFrame(new PacketPlayerLocationChangedResponse(epoch, [])));
+        var move = await PacketFraming.ReadPacketAsync(entry, context, CancellationToken.None);
+        var response = await PacketFraming.ReadPacketAsync(snapshot, context, CancellationToken.None);
+        Assert.AreEqual(epoch, ((PacketPlayerLocationChanged)move!.Value.Packet).MapEpoch);
+        Assert.AreEqual(epoch, ((PacketPlayerLocationChangedResponse)response!.Value.Packet).MapEpoch);
     }
 
     [TestMethod]
@@ -61,14 +76,16 @@ public sealed class PacketFramingTests
             playerID: 2,
             new PlayerInfo(3, largeName, largePrefix, string.Empty, Color.White),
             Array.Empty<PacketClientInitial.Channel>(),
+            Array.Empty<ChatChannelInfo>(),
             Array.Empty<PacketClientInitial.Player>(),
             new PlayerPresenceMessage(string.Empty, string.Empty),
-            string.Empty
+            string.Empty,
+            protocolIDs: []
         );
-        using var stream = new MemoryStream();
+        ByteArrayBufferWriter output = new();
 
         PacketTooLargeException exception = Assert.ThrowsExactly<PacketTooLargeException>(
-            () => PacketFraming.WritePacket(stream, packet, context)
+            () => PacketFraming.WritePacket(output, default, packet, context)
         );
 
         Assert.AreEqual(packet.GetType(), exception.PacketType);
@@ -79,22 +96,23 @@ public sealed class PacketFramingTests
     [TestMethod]
     public void WritePacketAcceptsPayloadAtProtocolLimit()
     {
+        // ChatChannel(byte) + string length(ushort)
         const int packetFieldsSize = sizeof(byte) + sizeof(ushort);
         var packet = new PacketSendChatMessage(
             default,
             new string('a', Connection.MaxPayloadSize - packetFieldsSize)
         );
-        using var stream = new MemoryStream();
+        ByteArrayBufferWriter output = new();
 
-        PacketFraming.WritePacket(stream, packet, context);
+        PacketFraming.WritePacket(output, default, packet, context);
 
         Assert.AreEqual(
             Connection.MaxPayloadSize,
-            BinaryPrimitives.ReadUInt16LittleEndian(stream.GetBuffer())
+            BinaryPrimitives.ReadUInt16LittleEndian(output.WrittenSpan)
         );
         Assert.AreEqual(
             Connection.PacketHeaderSize + Connection.MaxPayloadSize,
-            stream.Length
+            output.WrittenCount
         );
     }
 
@@ -118,7 +136,7 @@ public sealed class PacketFramingTests
     {
         using var stream = new MemoryStream();
 
-        IContextualPacket? packet = await PacketFraming.ReadPacketAsync(
+        EnvelopedPacket? packet = await PacketFraming.ReadPacketAsync(
             stream,
             context,
             CancellationToken.None
@@ -130,7 +148,7 @@ public sealed class PacketFramingTests
     [TestMethod]
     public async Task ReadPacketThrowsOnTruncatedPayload()
     {
-        byte[] frame = WriteFrame(new PacketPing());
+        byte[] frame = WriteFrame(new PacketSendChatMessage(default, "hello"));
         using var stream = new MemoryStream(frame, 0, frame.Length - 1);
 
         PacketTruncatedException exception = await Assert.ThrowsExactlyAsync<PacketTruncatedException>(
@@ -143,23 +161,24 @@ public sealed class PacketFramingTests
     }
 
     [TestMethod]
-    public async Task ReadPacketPreservesExistingWireFormat()
+    public async Task ReadPacketHandlesZeroLengthPayload()
     {
         byte[] frame = WriteFrame(new PacketPing());
-        Assert.AreEqual(sizeof(int), BinaryPrimitives.ReadUInt16LittleEndian(frame));
+        Assert.AreEqual(0, BinaryPrimitives.ReadUInt16LittleEndian(frame));
         Assert.AreEqual(
             PacketRegistry.GetPacketID(new PacketPing()),
-            BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(sizeof(ushort)))
+            frame[sizeof(ushort)]
         );
+        Assert.AreEqual((byte)0, frame[Connection.PacketHeaderSize - 1]);
         using var stream = new MemoryStream(frame);
 
-        IContextualPacket? packet = await PacketFraming.ReadPacketAsync(
+        EnvelopedPacket? packet = await PacketFraming.ReadPacketAsync(
             stream,
             context,
             CancellationToken.None
         );
 
-        Assert.IsInstanceOfType<PacketPing>(packet);
+        Assert.IsInstanceOfType<PacketPing>(packet!.Value.Packet);
     }
 
     [TestMethod]
@@ -174,27 +193,42 @@ public sealed class PacketFramingTests
         frameC.CopyTo(all, frameA.Length + frameB.Length);
         using var stream = new MemoryStream(all);
 
-        IContextualPacket? packet1 = await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None);
-        IContextualPacket? packet2 = await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None);
-        IContextualPacket? packet3 = await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None);
-        IContextualPacket? packet4 = await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None);
+        EnvelopedPacket? packet1 = await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None);
+        EnvelopedPacket? packet2 = await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None);
+        EnvelopedPacket? packet3 = await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None);
+        EnvelopedPacket? packet4 = await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None);
 
-        Assert.IsInstanceOfType<PacketPing>(packet1);
-        Assert.IsInstanceOfType<PacketPong>(packet2);
-        Assert.IsInstanceOfType<PacketSendChatMessage>(packet3);
+        Assert.IsInstanceOfType<PacketPing>(packet1!.Value.Packet);
+        Assert.IsInstanceOfType<PacketPong>(packet2!.Value.Packet);
+        Assert.IsInstanceOfType<PacketSendChatMessage>(packet3!.Value.Packet);
         Assert.IsNull(packet4);
+    }
+
+    [TestMethod]
+    public async Task ReadPacketCarriesEnvelopeAndPayload()
+    {
+        byte[] frame = WriteFrame(new PacketSendChatMessage(default, "hello"), PacketEnvelope.FromSender(4321));
+
+        // the last header byte is the flags byte
+        Assert.AreEqual((byte)PacketEnvelopeFlags.HasSender, frame[Connection.PacketHeaderSize - 1]);
+
+        using var stream = new MemoryStream(frame);
+        EnvelopedPacket? packet = await PacketFraming.ReadPacketAsync(stream, context, CancellationToken.None);
+
+        Assert.IsNotNull(packet);
+        Assert.IsTrue(packet.Value.Envelope.HasSender);
+        Assert.IsFalse(packet.Value.Envelope.HasRequestID);
+        Assert.AreEqual(4321, packet.Value.Envelope.SenderPlayerID);
+        Assert.IsInstanceOfType<PacketSendChatMessage>(packet.Value.Packet);
     }
 
     [TestMethod]
     public async Task ReadPacketWrapsDeserializationFailureInInvalidPacketDataException()
     {
-        byte[] payload = { 0 }; // 只有 ChatChannel 字段,缺少字符串长度与内容
+        byte[] payload = { 0 };
         byte[] frame = new byte[Connection.PacketHeaderSize + payload.Length];
         BinaryPrimitives.WriteUInt16LittleEndian(frame, (ushort)payload.Length);
-        BinaryPrimitives.WriteUInt16LittleEndian(
-            frame.AsSpan(sizeof(ushort)),
-            PacketRegistry.GetPacketID(new PacketSendChatMessage(default, string.Empty))
-        );
+        frame[sizeof(ushort)] = PacketRegistry.GetPacketID(new PacketSendChatMessage(default, string.Empty));
         payload.CopyTo(frame.AsSpan(Connection.PacketHeaderSize));
         using var stream = new MemoryStream(frame);
 
@@ -216,12 +250,12 @@ public sealed class PacketFramingTests
         await pipe.Writer.CompleteAsync();
         var receivedPackets = new List<IContextualPacket>();
 
-        long leftover = await MiaoClientConnection.ProcessPacketsAsync(
+        long leftover = await ServerConnectionTransport.ProcessPacketsAsync(
             pipe.Reader,
             context,
-            (packet, _) =>
+            (frame, _) =>
             {
-                receivedPackets.Add(packet);
+                receivedPackets.Add(frame.Packet);
                 return ValueTask.CompletedTask;
             },
             CancellationToken.None
@@ -235,6 +269,7 @@ public sealed class PacketFramingTests
     [TestMethod]
     public async Task CompletedPipeProcessesMaximumPayloadWithoutLargeStackAllocation()
     {
+        // ChatChannel(byte) + string length(ushort)
         const int packetFieldsSize = sizeof(byte) + sizeof(ushort);
         byte[] frame = WriteFrame(new PacketSendChatMessage(
             default,
@@ -248,12 +283,12 @@ public sealed class PacketFramingTests
         await pipe.Writer.CompleteAsync();
         int received = 0;
 
-        long leftover = await MiaoClientConnection.ProcessPacketsAsync(
+        long leftover = await ServerConnectionTransport.ProcessPacketsAsync(
             pipe.Reader,
             context,
-            (packet, bytesConsumed) =>
+            (receivedPacket, bytesConsumed) =>
             {
-                Assert.IsInstanceOfType<PacketSendChatMessage>(packet);
+                Assert.IsInstanceOfType<PacketSendChatMessage>(receivedPacket.Packet);
                 Assert.AreEqual(frame.Length, bytesConsumed);
                 received++;
                 return ValueTask.CompletedTask;
@@ -274,12 +309,12 @@ public sealed class PacketFramingTests
         await pipe.Writer.CompleteAsync();
         var receivedPackets = new List<IContextualPacket>();
 
-        long leftover = await MiaoClientConnection.ProcessPacketsAsync(
+        long leftover = await ServerConnectionTransport.ProcessPacketsAsync(
             pipe.Reader,
             context,
-            (packet, _) =>
+            (frame, _) =>
             {
-                receivedPackets.Add(packet);
+                receivedPackets.Add(frame.Packet);
                 return ValueTask.CompletedTask;
             },
             CancellationToken.None
@@ -295,11 +330,25 @@ public sealed class PacketFramingTests
         byte[] frame = WriteFrame(new PacketPing());
         ReadOnlySequence<byte> sequence = new(frame);
 
-        bool parsed = MiaoClientConnection.TryParsePacket(ref sequence, out var packet, context);
+        bool parsed = ServerConnectionTransport.TryParsePacket(ref sequence, out var packet, context);
 
         Assert.IsTrue(parsed);
-        Assert.IsInstanceOfType<PacketPing>(packet);
+        Assert.IsInstanceOfType<PacketPing>(packet.Packet);
+        Assert.IsFalse(packet.Envelope.HasSender);
         Assert.AreEqual(0L, sequence.Length);
+    }
+
+    [TestMethod]
+    public void TryParsePacketParsesEnvelope()
+    {
+        byte[] frame = WriteFrame(new PacketPing(), PacketEnvelope.ReplyTo(16384));
+        ReadOnlySequence<byte> sequence = new(frame);
+
+        bool parsed = ServerConnectionTransport.TryParsePacket(ref sequence, out var packet, context);
+
+        Assert.IsTrue(parsed);
+        Assert.IsTrue(packet.Envelope.IsResponse);
+        Assert.AreEqual(16384, packet.Envelope.RequestID);
     }
 
     [TestMethod]
@@ -308,10 +357,10 @@ public sealed class PacketFramingTests
         byte[] frame = WriteFrame(new PacketPing());
         ReadOnlySequence<byte> sequence = new(frame.AsMemory(0, Connection.PacketHeaderSize - 1));
 
-        bool parsed = MiaoClientConnection.TryParsePacket(ref sequence, out var packet, context);
+        bool parsed = ServerConnectionTransport.TryParsePacket(ref sequence, out var packet, context);
 
         Assert.IsFalse(parsed);
-        Assert.IsNull(packet);
+        Assert.IsNull(packet.Packet);
     }
 
     [TestMethod]
@@ -320,10 +369,10 @@ public sealed class PacketFramingTests
         byte[] frame = WriteFrame(new PacketPing());
         ReadOnlySequence<byte> sequence = new(frame.AsMemory(0, frame.Length - 1));
 
-        bool parsed = MiaoClientConnection.TryParsePacket(ref sequence, out var packet, context);
+        bool parsed = ServerConnectionTransport.TryParsePacket(ref sequence, out var packet, context);
 
         Assert.IsFalse(parsed);
-        Assert.IsNull(packet);
+        Assert.IsNull(packet.Packet);
     }
 
     [TestMethod]
@@ -336,13 +385,13 @@ public sealed class PacketFramingTests
         frameB.CopyTo(all, frameA.Length);
         ReadOnlySequence<byte> sequence = new(all);
 
-        bool parsed1 = MiaoClientConnection.TryParsePacket(ref sequence, out var packet1, context);
+        bool parsed1 = ServerConnectionTransport.TryParsePacket(ref sequence, out var packet1, context);
         Assert.IsTrue(parsed1);
-        Assert.IsInstanceOfType<PacketPing>(packet1);
+        Assert.IsInstanceOfType<PacketPing>(packet1.Packet);
 
-        bool parsed2 = MiaoClientConnection.TryParsePacket(ref sequence, out var packet2, context);
+        bool parsed2 = ServerConnectionTransport.TryParsePacket(ref sequence, out var packet2, context);
         Assert.IsTrue(parsed2);
-        Assert.IsInstanceOfType<PacketPong>(packet2);
+        Assert.IsInstanceOfType<PacketPong>(packet2.Packet);
 
         Assert.AreEqual(0L, sequence.Length);
     }
@@ -353,18 +402,65 @@ public sealed class PacketFramingTests
         byte[] frame = WriteFrame(new PacketSendChatMessage(default, new string('a', 5000)));
         ReadOnlySequence<byte> sequence = new(frame);
 
-        bool parsed = MiaoClientConnection.TryParsePacket(ref sequence, out var packet, context);
+        bool parsed = ServerConnectionTransport.TryParsePacket(ref sequence, out var packet, context);
 
         Assert.IsTrue(parsed);
-        Assert.IsInstanceOfType<PacketSendChatMessage>(packet);
+        Assert.IsInstanceOfType<PacketSendChatMessage>(packet.Packet);
         Assert.AreEqual(0L, sequence.Length);
     }
 
-    private byte[] WriteFrame(IContextualPacket packet)
+    [TestMethod]
+    public async Task ModFramesPreserveTargetsAndOpaquePayloadAcrossForwarding()
     {
-        using var stream = new MemoryStream();
-        PacketFraming.WritePacket(stream, packet, context);
-        return stream.ToArray();
+        int[] targets = [2, 128, int.MaxValue];
+        var audience = Audience.Players(targets);
+        targets[0] = 99;
+        byte[] payload = new byte[PacketModSend.MaxPayloadSize];
+        payload[0] = 255;
+        payload[^1] = 42;
+        using var outgoing = new MemoryStream(WriteFrame(new PacketModSend(300, audience, payload)));
+        var request = await PacketFraming.ReadPacketAsync(outgoing, context, CancellationToken.None);
+        var sent = (PacketModSend)request!.Value.Packet;
+        CollectionAssert.AreEqual(new[] { 2, 128, int.MaxValue }, sent.Audience.Targets.ToArray());
+        using var incoming = new MemoryStream(WriteFrame(
+            new PacketModDelivery(sent.ProtocolID, sent.Payload), PacketEnvelope.FromSender(42)));
+        var response = await PacketFraming.ReadPacketAsync(incoming, context, CancellationToken.None);
+        Assert.AreEqual(42, response!.Value.Envelope.SenderPlayerID);
+        var delivery = (PacketModDelivery)response.Value.Packet;
+        Assert.AreEqual(300, delivery.ProtocolID);
+        CollectionAssert.AreEqual(payload, delivery.Payload);
+    }
+
+    [TestMethod]
+    public void ModFramesRejectInvalidRoutesAndPayloadSizes()
+    {
+        Assert.ThrowsExactly<InvalidDataException>(() => RefBinarySerialization.Deserialize<PacketModSend>([1, 255, 1]));
+        Assert.ThrowsExactly<InvalidDataException>(() => RefBinarySerialization.Deserialize<PacketModSend>([1, (byte)AudienceScope.Players, 0, 1]));
+        Assert.ThrowsExactly<InvalidDataException>(() => RefBinarySerialization.Deserialize<PacketModSend>([1, (byte)AudienceScope.Map]));
+        byte[] oversized = RefBinarySerialization.Serialize(new PacketModSend(1, Audience.Map, new byte[PacketModSend.MaxPayloadSize + 1]));
+        Assert.ThrowsExactly<InvalidDataException>(() => RefBinarySerialization.Deserialize<PacketModSend>(oversized));
+    }
+
+    [TestMethod]
+    public void HandshakePreservesProtocolOrderAndRejectsInvalidDeclarations()
+    {
+        static HandshakeData RoundTrip(params ModProtocolInfo[] protocols)
+            => RefBinarySerialization.Deserialize<HandshakeData>(RefBinarySerialization.Serialize(
+                new HandshakeData("Test Client", LanguageCode.English, false, [], protocols)));
+
+        ModProtocolInfo a = new("示例", 2), b = new("示例", 1);
+        CollectionAssert.AreEqual(new[] { a, b }, RoundTrip(a, b).NetMods.ToArray());
+        Assert.ThrowsExactly<InvalidDataException>(() => RoundTrip(a, a));
+        Assert.ThrowsExactly<InvalidDataException>(() => RoundTrip(new ModProtocolInfo(" ", 1)));
+        Assert.ThrowsExactly<InvalidDataException>(() => RoundTrip(Enumerable.Range(0, ModProtocolInfo.MaxCount + 1)
+            .Select(i => new ModProtocolInfo($"Mod{i}", 1)).ToArray()));
+    }
+
+    private byte[] WriteFrame(IContextualPacket packet, PacketEnvelope envelope = default)
+    {
+        ByteArrayBufferWriter output = new();
+        PacketFraming.WritePacket(output, envelope, packet, context);
+        return output.WrittenSpan.ToArray();
     }
 
     private sealed class TestPacketSerializationContext : IPacketSerializationContext

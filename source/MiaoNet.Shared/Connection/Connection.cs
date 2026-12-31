@@ -13,14 +13,14 @@ public static class Connection
 
     public const int HandshakeHeadLength = 16;
 
-    public const int PacketHeaderSize = sizeof(ushort) * 2;
+    public const int PacketHeaderSize = sizeof(ushort) + sizeof(byte) + sizeof(byte);
 
     public const int MaxPayloadSize = ushort.MaxValue;
 
     // allows only TLS 1.2 or TLS 1.3
     public const SslProtocols AllowedSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
 
-    public static readonly Version Version = new(0, 6, 0);
+    public static readonly Version Version = new(0, 7, 0);
 
     /// <summary>
     /// Returns whether two MiaoNet versions are compatible according to the

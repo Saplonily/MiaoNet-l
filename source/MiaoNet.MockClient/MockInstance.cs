@@ -1,87 +1,73 @@
-using System.Buffers.Binary;
-using System.Collections.Concurrent;
-using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
-using System.Net;
-using System.Net.Security;
-using System.Net.Sockets;
-using System.Security.Authentication;
-using System.Security.Cryptography.X509Certificates;
 using MiaoNet.ClientShared;
 using MiaoNet.Shared;
 
 namespace MiaoNet.MockClient;
 
-public sealed class MockInstance : IPacketSerializationContext, IDisposable
+public sealed class MockInstance : IAsyncDisposable
 {
     private const string HostName = "127.0.0.1";
     private const int Port = 21473;
 
     private Vector2 position;
+    private volatile int tickRate;
 
     public readonly string Name;
 
-    private MiaoServerConnection connection = null!;
+    private readonly PlayerLocation location;
 
-    public PooledStringManager PooledStringManager { get; }
+    private readonly CancellationTokenSource instanceCts = new();
+    private readonly Task processTask;
+    private int closeRequested;
 
-    public MockInstance(string name)
+    public MockInstance(string name, PlayerLocation location)
     {
-        PooledStringManager = new(KnownPooledStrings.All);
-        _ = ProcessAsync().ContinueWith(t =>
+        this.location = location;
+        Name = name;
+        processTask = ProcessAsync(instanceCts.Token);
+        _ = processTask.ContinueWith(t =>
         {
             if (t.IsFaulted)
-            {
                 Log($"{t.Exception}");
-            }
-        });
-        Name = name;
+        }, TaskScheduler.Default);
     }
 
-    private async Task FrameLoop()
+    private async Task FrameLoop(MiaoNetSession connection, CancellationToken token)
     {
-        while (true)
+        while (!token.IsCancellationRequested)
         {
-            position = new(position.X + Random.Shared.Next(0, 30) / 60f, position.Y);
+            float interval = 1f / tickRate;
+            position = new(position.X + Random.Shared.Next(0, 30) * interval, position.Y);
             PlayerStateDelta d = new(position, "idle", 0, Vector2.One, PlayerStateDelta.FrameFlags.None, PlayerStateFlags.FacingLeft);
-            connection.QueuePacket(new PacketPlayerFrame(d));
+            connection.TryQueuePacket(new PacketPlayerFrame(d));
 
-            await Task.Delay((int)(1f / 60f * 1000f));
+            await Task.Delay((int)Math.Ceiling(interval * 1000f), token);
         }
     }
 
-    private async Task ProcessAsync()
+    private async Task ProcessAsync(CancellationToken token)
     {
-        EndPoint ep = IPAddress.TryParse(HostName, out var ipa)
-            ? new IPEndPoint(ipa, Port)
-            : new DnsEndPoint(HostName, Port);
-
-        connection = await MiaoServerConnection.CreateAsync(ep, HostName, true, default);
-        Version? serverVersion = await connection.MakeVersionCheck(Connection.Version, default);
-        if (serverVersion is not null)
-        {
-            Log($"Version mismatch. Server requires {serverVersion.ToString(3)}");
-            return;
-        }
-
         PlayerInfo playerInfo = new(-1, Name, string.Empty, string.Empty, Color.White);
-        MemoryStream ms = new(32);
-        RefBinaryWriter writer = new(ms);
-        writer.Write(playerInfo);
-        byte[] authData = ms.GetBuffer().AsSpan(0, checked((int)ms.Position)).ToArray();
-        HandshakeData handshakeData = new(0, false, authData, []);
+        byte[] authData = RefBinarySerialization.Serialize(playerInfo);
+        HandshakeData handshakeData = new("MiaoNet Mock Client", 0, false, authData, []);
 
-        var ack = await connection.MakeHandshakeAsync(handshakeData, default);
-        if (ack.DeniedReason is not null)
-        {
-            Log($"Handshake denied: {ack.DeniedReason}");
-            return;
-        }
-        Log($"Received ack.");
+        ClientConnectionOptions options = new(
+            HostName,
+            Port,
+            handshakeData,
+            CheckRevocation: true,
+            ClientConnectionOptions.DefaultConnectTimeout,
+            ClientConnectionOptions.DefaultIdleTimeout
+        );
 
-        connection.QueuePacket(
+        await using var lifetime = MiaoNetSessionLifetime.Start(options);
+        using var registration = token.Register(lifetime.RequestClose);
+        MiaoNetSession connection = await lifetime.Established;
+        Log("Connected.");
+
+        connection.TryQueuePacket(
             new PacketPlayerLocationChanged(
-                new PlayerLocation("Celeste/LostLevels", AreaMode.Normal, "intro-00-past"),
+                1,
+                location,
                 new PlayerState()
                 {
                     Position = position,
@@ -98,62 +84,68 @@ public sealed class MockInstance : IPacketSerializationContext, IDisposable
                 }
             )
         );
-        _ = FrameLoop();
 
-        CancellationTokenSource cts = new();
-        Task sendingTask = connection.SendPacketsLoopAsync(this, cts.Token);
-        Task receivingTask = HandlePacketsAsync(connection.ReceivePacketsLoopAsync(this, cts.Token), cts.Token);
+        tickRate = connection.Initial.TickRate;
+        Task frameTask = FrameLoop(connection, token);
+        Task receivingTask = HandlePacketsAsync(connection, token);
 
-        Task completedTask = await Task.WhenAny(sendingTask, receivingTask);
-        cts.Cancel();
+        Task firstCompleted = await Task.WhenAny(lifetime.Completion, frameTask, receivingTask);
+        if (firstCompleted != lifetime.Completion)
+        {
+            instanceCts.Cancel();
+            lifetime.RequestClose();
+        }
 
+        ConnectionEndInfo end = await lifetime.Completion;
+        Log($"Session ended: {end}.");
+        Exception? error = end.Error;
+        if (error is not null)
+            Log(error.ToString());
+
+        instanceCts.Cancel();
         try
         {
-            if (completedTask.IsFaulted)
-                await completedTask;
+            await Task.WhenAll(frameTask, receivingTask);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        { }
         catch (Exception e)
         {
-            Log($"Closed due to {e}");
+            Log($"Background task failed: {e}");
         }
-
-        return;
     }
 
-    private async Task HandlePacketsAsync(IAsyncEnumerable<IContextualPacket> packets, CancellationToken token)
+    private async Task HandlePacketsAsync(MiaoNetSession connection, CancellationToken token)
     {
-        await foreach (var packet in packets)
+        await foreach (EnvelopedPacket frame in connection.ReadPacketsAsync(token))
         {
-            if (packet is PacketPing packetPing)
-            {
-                connection.QueuePacket(new PacketPong() { RequestID = packetPing.RequestID });
-            }
-            else if (packet is PacketBeTeleportedRequest teleportRequest)
-            {
-                Log($"Received teleport request from player {teleportRequest.SourcePlayerID}");
-                var session = new PlayerSessionData(
-                    position: position,
-                    respawnPoint: position,
-                    inventory: new PlayerSessionData.PlayerInventory(1, false, true, false),
-                    stringFlags: Array.Empty<string>(),
-                    levelStringFlags: Array.Empty<string>(),
-                    strawberries: Array.Empty<PlayerSessionData.StringIntPair>(),
-                    doNotLoad: Array.Empty<PlayerSessionData.StringIntPair>(),
-                    keys: Array.Empty<PlayerSessionData.StringIntPair>(),
-                    counters: Array.Empty<PlayerSessionData.StringIntPair>(),
-                    startCheckpoint: null,
-                    colorGrade: null,
-                    summitGems: 0,
-                    flags: PlayerSessionData.SessionFlags.FirstLevel,
-                    lightingAlphaAdd: 0f,
-                    bloomBaseAdd: 0f,
-                    darkRoomAlpha: 0f,
-                    time: 0,
-                    coreMode: CoreModes.None
-                );
-                var response = new PacketBeTeleportedResponse(session) { RequestID = teleportRequest.RequestID };
-                connection.QueuePacket(response);
-            }
+            if (frame.Packet is PacketTickRate update)
+                tickRate = update.TickRate;
+            if (frame.Packet is not PacketBeTeleportedRequest teleportRequest)
+                continue;
+
+            Log($"Received teleport request from player {teleportRequest.SourcePlayerID}");
+            var locationData = new PlayerSessionData(
+                position: position,
+                respawnPoint: position,
+                inventory: new PlayerSessionData.PlayerInventory(1, false, true, false),
+                stringFlags: Array.Empty<string>(),
+                levelStringFlags: Array.Empty<string>(),
+                strawberries: Array.Empty<PlayerSessionData.StringIntPair>(),
+                doNotLoad: Array.Empty<PlayerSessionData.StringIntPair>(),
+                keys: Array.Empty<PlayerSessionData.StringIntPair>(),
+                counters: Array.Empty<PlayerSessionData.StringIntPair>(),
+                startCheckpoint: null,
+                colorGrade: null,
+                summitGems: 0,
+                flags: PlayerSessionData.SessionFlags.FirstLevel,
+                lightingAlphaAdd: 0f,
+                bloomBaseAdd: 0f,
+                darkRoomAlpha: 0f,
+                time: 0,
+                coreMode: CoreModes.None
+            );
+            connection.TryRespond(frame.Envelope, new PacketBeTeleportedResponse(locationData));
         }
     }
 
@@ -162,13 +154,13 @@ public sealed class MockInstance : IPacketSerializationContext, IDisposable
         Console.WriteLine($"[{DateTime.Now:t}] [{Name}] {msg}");
     }
 
-    public void Close(bool shutdown)
+    public async ValueTask DisposeAsync()
     {
-        connection.Close(shutdown);
-    }
+        if (Interlocked.Exchange(ref closeRequested, 1) != 0)
+            return;
 
-    public void Dispose()
-    {
-        connection.Dispose();
+        instanceCts.Cancel();
+        await processTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        instanceCts.Dispose();
     }
 }

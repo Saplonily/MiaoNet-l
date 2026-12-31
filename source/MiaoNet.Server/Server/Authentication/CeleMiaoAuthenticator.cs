@@ -47,8 +47,7 @@ public sealed partial class CeleMiaoAuthenticator : IMiaoAuthenticator
             NumberHandling = JsonNumberHandling.AllowReadingFromString
         };
         this.httpClient = httpClient;
-        // TODO add version info
-        string ua = "MiaoNet.Server.CeleMiaoAuthenticator";
+        string ua = $"MiaoNet.Server/{Connection.Version.ToString(3)}";
         logger.LogInformation(AppEvents.Auth, "Using User-Agent \"{ua}\"", ua);
         httpClient.BaseAddress = new Uri(BaseAddress);
         httpClient.DefaultRequestHeaders.Add("User-Agent", ua);
@@ -89,13 +88,13 @@ public sealed partial class CeleMiaoAuthenticator : IMiaoAuthenticator
                 }
                 catch (CryptographicException)
                 {
-                    return new(AuthenticationResultType.InvalidTokenData);
+                    return AuthenticationResult.InvalidTokenData;
                 }
                 var previous = RefBinarySerialization.Deserialize<TokenObject>(decrypted);
                 if (DateTime.UtcNow < previous.ExpiredDateTime)
                     return await AuthenticateByTokenAsync(previous.AccessToken, token);
                 if (string.IsNullOrWhiteSpace(previous.RefreshToken))
-                    return new(AuthenticationResultType.InvalidTokenData);
+                    return AuthenticationResult.InvalidTokenData;
                 fields["refresh_token"] = previous.RefreshToken;
             }
 
@@ -117,19 +116,19 @@ public sealed partial class CeleMiaoAuthenticator : IMiaoAuthenticator
                 // 只有明确未提供轮换字段的旧服务，才沿用原刷新令牌。
                 string? refresh = body.ContainsKey("refresh_token") ? refreshed.RefreshToken : fields["refresh_token"];
                 if (string.IsNullOrWhiteSpace(refresh))
-                    return new(AuthenticationResultType.InternalServerError);
+                    return AuthenticationResult.InternalServerError;
                 next = new(refreshed.AccessToken, refresh, issued.AddSeconds(refreshed.ExpiresIn));
             }
 
             if (string.IsNullOrWhiteSpace(next.AccessToken) || string.IsNullOrWhiteSpace(next.RefreshToken))
-                return new(AuthenticationResultType.InternalServerError);
+                return AuthenticationResult.InternalServerError;
 
             AuthenticationResult result = await AuthenticateByTokenAsync(next.AccessToken, token);
             if (result.Type != AuthenticationResultType.Success)
                 return result;
 
             var payload = RefBinarySerialization.Serialize(next, 80);
-            return new(result.Type, result.PlayerInfo, alg.EncryptCbc(payload, alg.IV));
+            return result.WithTokenData(alg.EncryptCbc(payload, alg.IV));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -139,7 +138,7 @@ public sealed partial class CeleMiaoAuthenticator : IMiaoAuthenticator
         {
             // 异常消息可能包含令牌请求地址或论坛响应原文。
             logger.LogError(AppEvents.Auth, "论坛认证失败，阶段 {Grant}，异常类型 {ErrorType}", grant, e.GetType().Name);
-            return new(AuthenticationResultType.InternalServerError);
+            return AuthenticationResult.InternalServerError;
         }
     }
 
@@ -153,9 +152,9 @@ public sealed partial class CeleMiaoAuthenticator : IMiaoAuthenticator
         };
         logger.LogWarning(AppEvents.Auth, "论坛认证失败，阶段 {Stage}，HTTP {Status}，错误 {Error}",
             stage, (int)status, safeError);
-        return new((int)status < 500 && safeError is "invalid_grant" or "invalid_token"
-            ? AuthenticationResultType.InvalidTokenData
-            : AuthenticationResultType.InternalServerError);
+        return (int)status < 500 && safeError is "invalid_grant" or "invalid_token"
+            ? AuthenticationResult.InvalidTokenData
+            : AuthenticationResult.InternalServerError;
     }
 
     private async Task<AuthenticationResult> AuthenticateByTokenAsync(string accessToken, CancellationToken token)
@@ -171,8 +170,7 @@ public sealed partial class CeleMiaoAuthenticator : IMiaoAuthenticator
         var result = body.Deserialize<BbsAuthResult>(jsonSerializerOptions)!;
         if (result.SuspendedUntil is not null && result.SuspendedUntil.Value > DateTime.UtcNow)
         {
-            return new AuthenticationResult(
-                AuthenticationResultType.Suspended,
+            return AuthenticationResult.Suspended(
                 new SuspensionInfo(result.UserName, result.SuspendReason, result.SuspendMessage, result.SuspendedUntil.Value)
             );
         }
@@ -180,10 +178,9 @@ public sealed partial class CeleMiaoAuthenticator : IMiaoAuthenticator
         // 论坛按本人已获来源分别校验头衔与配色，无头衔也可以使用授权渐变。
         var (color, gradient) = NameGradient.Parse(result.Color);
 
-        return new AuthenticationResult(
-            AuthenticationResultType.Success,
+        return AuthenticationResult.Success(
             new PlayerInfo(result.ID, result.UserName, result.Prefix ?? string.Empty, result.AvatarUrl ?? string.Empty, color, gradient),
-            null
+            hasUniqueAuthID: true
         );
     }
 }

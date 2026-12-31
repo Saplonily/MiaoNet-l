@@ -10,23 +10,27 @@ public sealed class TokenBucket
     private long stored;
     private long last;
 
-    public TokenBucket(int interval, int maxStored)
+    public TokenBucket(int interval, int capacity)
     {
         this.interval = interval;
-        this.maxStored = maxStored;
+        maxStored = interval * capacity;
     }
 
     public bool TryConsume()
+        => TryConsume(interval);
+
+    internal bool TryConsume(int costMs)
     {
+        int cost = Math.Max(interval, costMs);
         long now = GetTimestampMs();
         long elapsed = now - last;
         last = now;
 
         stored = Math.Min(maxStored, stored + elapsed);
 
-        if (stored >= interval)
+        if (stored >= cost)
         {
-            stored -= interval;
+            stored -= cost;
             return true;
         }
 

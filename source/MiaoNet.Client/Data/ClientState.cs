@@ -1,14 +1,17 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using MiaoNet.ClientShared;
 using MiaoNet.Shared;
 
 namespace Celeste.Mod.MiaoNet;
 
-public sealed class ClientState
+public sealed class ClientState : IModPlayerDirectory
 {
     private readonly Dictionary<int, OnlinePlayer> players;
     private readonly Dictionary<int, OnlineChannel> channels;
+    private readonly List<ChatChannelInfo> chatChannels;
+    private readonly Dictionary<int, ChatChannelInfo> chatChannelsById;
 
     public IReadOnlyDictionary<int, OnlinePlayer> Players => players;
 
@@ -25,18 +28,38 @@ public sealed class ClientState
 
     public IReadOnlyDictionary<int, OnlineChannel> Channels => channels;
 
+    public IReadOnlyList<ChatChannelInfo> ChatChannels => chatChannels;
+
     public OnlinePlayer Self { get; private set; }
 
     public OnlineChannel SelfChannel => Self.Channel;
 
     public PlayerState? SelfState { get => Self.State; set => Self.State = value; }
 
+    public PlayerPresenceMessage PlayerPresenceMessage { get; }
+
+    public int TickRate { get; internal set; }
+    public float FrameInterval => 1f / TickRate;
+    public AvatarConfig AvatarConfig { get; }
+
+    public bool ShowAvatar => AvatarConfig.ShowAvatar;
+
+    public string JoinMessage { get; }
+
     public event Action? SelfLocationChanged;
 
-    public ClientState(PacketClientInitial clientInitial)
+    public ClientState(PacketClientInitial clientInitial, AvatarConfig avatarConfig)
     {
+        TickRate = clientInitial.TickRate;
+        PlayerPresenceMessage = clientInitial.PlayerPresenceMessage;
+        AvatarConfig = avatarConfig;
+        JoinMessage = clientInitial.JoinMessage;
         players = new();
         channels = new();
+        chatChannels = [.. clientInitial.ChatChannels];
+        chatChannelsById = new(chatChannels.Count);
+        foreach (var chatChannel in chatChannels)
+            chatChannelsById[chatChannel.ID] = chatChannel;
 
         channels.Add(
             ChannelInfo.PrivateChannelVirtualID,
@@ -51,6 +74,26 @@ public sealed class ClientState
             p.Location = player.Location;
         }
         Self = new(channels[clientInitial.ChannelID], clientInitial.PlayerID, clientInitial.SelfPlayerInfo, PlayerGlobalFlags.None);
+    }
+
+    public bool TryGetChatChannel(int id, out ChatChannelInfo channel)
+        => chatChannelsById.TryGetValue(id, out channel);
+
+    public bool TryGetSendableChatChannel(string query, out ChatChannelInfo channel)
+    {
+        foreach (var c in chatChannels)
+        {
+            if (!c.CanSend)
+                continue;
+            if (c.Key.Equals(query, StringComparison.OrdinalIgnoreCase)
+                || c.DisplayName.Equals(query, StringComparison.OrdinalIgnoreCase))
+            {
+                channel = c;
+                return true;
+            }
+        }
+        channel = default;
+        return false;
     }
 
     public OnlinePlayer OnNewPlayerJoined(int channelID, int playerID, PlayerInfo playerInfo, PlayerGlobalFlags globalFlags)
@@ -244,12 +287,34 @@ public sealed class ClientState
         throw new KeyNotFoundException(string.Format(CultureInfo.InvariantCulture, SR.PlayerNotFound, playerID));
     }
 
-    public PlayerLocation.ChangeResult OnPlayerLocationChanged(PlayerLocation location)
+    public int LocalMapEpoch { get; private set; }
+    internal int RemoteMapEpoch { get; set; }
+
+    // The snapshot marks the boundary between map streams on this connection.
+    public bool IsMapSynchronized => LocalMapEpoch == RemoteMapEpoch;
+
+    public PlayerLocation.ChangeResult OnPlayerLocationChanged(PlayerLocation location, bool forceFullChange = false)
     {
         PlayerLocation.ChangeResult result = Self.Location.GetChangeResult(location);
         Self.Location = location;
+        if (forceFullChange || result == PlayerLocation.ChangeResult.FullSync)
+        {
+            LocalMapEpoch++;
+            SelfState = null;
+            foreach (var player in players.Values)
+                player.State = null;
+        }
         if (result != PlayerLocation.ChangeResult.None)
             SelfLocationChanged?.Invoke();
         return result;
     }
+
+    IModPlayer IModPlayerDirectory.Self => Self;
+
+    IReadOnlyCollection<IModPlayer> IModPlayerDirectory.Players
+        => players.Values;
+
+    IModPlayer? IModPlayerDirectory.FindPlayer(int id)
+        => TryGetPlayerOrSelf(id, out var player) ? player : null;
+
 }

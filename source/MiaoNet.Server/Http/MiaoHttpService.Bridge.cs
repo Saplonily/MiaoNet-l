@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace MiaoNet.Server;
 
-public partial class MiaoHttpService
+internal partial class MiaoHttpService
 {
     private async Task HandleMinecraftBridgeRequestAsync(NameValueCollection query, HttpListenerContext context)
     {

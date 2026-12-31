@@ -102,11 +102,5 @@ public sealed class NameGradientTests
         }
     }
 
-    private static byte[] Serialize(PlayerInfo info)
-    {
-        using var stream = new MemoryStream();
-        var writer = new RefBinaryWriter(stream);
-        info.Serialize(ref writer);
-        return stream.ToArray();
-    }
+    private static byte[] Serialize(PlayerInfo info) => RefBinarySerialization.Serialize(info);
 }

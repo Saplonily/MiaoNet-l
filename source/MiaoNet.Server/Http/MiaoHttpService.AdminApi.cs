@@ -6,13 +6,13 @@ using Microsoft.Extensions.Logging;
 
 namespace MiaoNet.Server;
 
-public sealed partial class MiaoHttpService
+internal sealed partial class MiaoHttpService
 {
     private sealed record AdminKickRequest(int? ConnectionID, string? Reason, int? FreezeMinutes);
 
     private sealed record AdminAnnounceRequest(string? Message);
 
-    private sealed record AdminBatchingRequest(bool? Enabled);
+    private sealed record AdminTickRateRequest(int? TickRate);
 
     private async Task HandleAdminApiRequestAsync(
         string path,
@@ -46,8 +46,8 @@ public sealed partial class MiaoHttpService
             case "/admin/api/settings":
                 await AdminApiSettingsAsync(context);
                 break;
-            case "/admin/api/settings/batching":
-                await AdminApiBatchingAsync(context, session);
+            case "/admin/api/settings/tickrate":
+                await AdminApiTickRateAsync(context, session);
                 break;
             default:
                 context.Response.StatusCode = (int)HttpStatusCode.NotFound;
@@ -122,20 +122,21 @@ public sealed partial class MiaoHttpService
             context.Response.StatusCode = (int)HttpStatusCode.MethodNotAllowed;
             return;
         }
-        var players = miaoServerService.Players.Select(static p => new
+        var snapshot = administration.GetStatusSnapshot();
+        var players = snapshot.Channels.SelectMany(c => c.Players.Where(p => p.ID > 0).Select(p => new
         {
-            connectionID = p.Key,
-            name = p.Value.Player.Info.Name,
-            authID = p.Value.Player.Info.AuthID,
-            channel = p.Value.Player.Channel.Info.Name,
-            location = p.Value.Player.Location.ToString(),
-            ping = p.Value.Player.LastPing
-        });
-        var channels = miaoServerService.Channels.Select(static c => new
+            connectionID = p.ID,
+            name = p.Name,
+            authID = p.AuthID,
+            channel = c.Name,
+            location = p.Location,
+            ping = p.Ping
+        }));
+        var channels = snapshot.Channels.Select(static c => new
         {
-            id = c.Key,
-            name = c.Value.Info.Name,
-            players = c.Value.Players.Count
+            id = c.ID,
+            name = c.Name,
+            players = c.Players.Length
         });
         await WriteJsonAsync(context, (int)HttpStatusCode.OK, new { players, channels });
     }
@@ -166,32 +167,14 @@ public sealed partial class MiaoHttpService
                 new { ok = false, error = "需要填写临时冻结时间（分钟）" });
             return;
         }
-        string reason = request.Reason;
-        TimeSpan freezeDuration = TimeSpan.FromMinutes(request.FreezeMinutes.Value);
-
-        // the kick button belongs to one specific connection, so only connectionID is honored here;
-        // authID is client-supplied and must not be used to target players
-        List<(int AuthID, string Name)> kicked = await KickByConnectionIDAsync(cid, reason);
-
-        // frozen accounts may not log back in until the freeze expires
-        foreach (var (authID, _) in kicked)
-            temporaryFreezeStore.Freeze(authID, freezeDuration);
-        if (kicked.Count > 0)
-        {
-            await BroadcastAnnouncementAsync(
-                $"玩家 {string.Join('、', kicked.Select(static k => k.Name))} 已被管理员踢出并临时冻结 {request.FreezeMinutes.Value} 分钟，原因：{reason}"
-            );
-        }
-
+        bool kicked = administration.KickPlayer(cid, request.Reason, request.FreezeMinutes);
         logger.LogInformation(
             AppEvents.Http,
-            "Admin {admin} kicked {count} player(s) (connectionID: {cid}), frozen for {min} minute(s), reason: {reason}.",
-            session.UserName, kicked.Count, cid, request.FreezeMinutes.Value, reason
+            "Admin {admin} requested kick of connection {cid} with {min} minute(s) freeze: {kicked}. Reason: {reason}.",
+            session.UserName, cid, request.FreezeMinutes, kicked, request.Reason
         );
         await WriteJsonAsync(context, (int)HttpStatusCode.OK,
-            kicked.Count > 0
-                ? (object)new { ok = true, kicked = kicked.Count }
-                : new { ok = false, error = "未找到该玩家" });
+            kicked ? (object)new { ok = true, kicked = 1 } : new { ok = false, error = "未找到该玩家" });
     }
 
     private async Task AdminApiAnnounceAsync(HttpListenerContext context, AdminSessionStore.AdminSession session)
@@ -208,7 +191,7 @@ public sealed partial class MiaoHttpService
                 new { ok = false, error = "公告内容不能为空" });
             return;
         }
-        await BroadcastAnnouncementAsync(request.Message);
+        administration.Announce(request.Message);
         logger.LogInformation(AppEvents.Http, "Admin {admin} broadcasted announcement: {msg}.", session.UserName, request.Message);
         await WriteJsonAsync(context, (int)HttpStatusCode.OK, new { ok = true });
     }
@@ -266,11 +249,11 @@ public sealed partial class MiaoHttpService
         }
         await WriteJsonAsync(context, (int)HttpStatusCode.OK, new
         {
-            batchingEnabled = miaoServerService.SendBatchingEnabled
+            tickRate = administration.TickRate
         });
     }
 
-    private async Task AdminApiBatchingAsync(
+    private async Task AdminApiTickRateAsync(
         HttpListenerContext context,
         AdminSessionStore.AdminSession session
     )
@@ -280,20 +263,15 @@ public sealed partial class MiaoHttpService
             context.Response.StatusCode = (int)HttpStatusCode.MethodNotAllowed;
             return;
         }
-        AdminBatchingRequest? request = await ReadJsonBodyAsync<AdminBatchingRequest>(context);
-        if (request?.Enabled is not bool enabled)
+        var request = await ReadJsonBodyAsync<AdminTickRateRequest>(context);
+        if (request?.TickRate is not int rate || !administration.TrySetTickRate(rate))
         {
             await WriteJsonAsync(context, (int)HttpStatusCode.BadRequest,
-                new { ok = false, error = "需要提供 batching 开关状态" });
+                new { ok = false, error = "TickRate 必须是 1 到 60 之间的整数" });
             return;
         }
-        miaoServerService.SetSendBatchingEnabled(enabled);
-        logger.LogInformation(AppEvents.Http, "Admin {admin} set packet batching to {enabled}.", session.UserName, enabled);
-        await WriteJsonAsync(context, (int)HttpStatusCode.OK, new
-        {
-            ok = true,
-            batchingEnabled = enabled
-        });
+        logger.LogInformation(AppEvents.Http, "Admin {admin} set tick rate to {rate} Hz.", session.UserName, rate);
+        await WriteJsonAsync(context, (int)HttpStatusCode.OK, new { ok = true, tickRate = rate });
     }
 
     private async Task<T?> ReadJsonBodyAsync<T>(HttpListenerContext context)

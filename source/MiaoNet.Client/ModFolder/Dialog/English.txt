@@ -1,3 +1,216 @@
+miaonet_oobe_title= Welcome to MiaoNet!
+miaonet_oobe_welcome=
+	This is MiaoNet, a Celeste community server.
+	This tour is based on the community getting-started guide and walks you
+	through logging in, connecting and the common features.
+	You can reopen it at any time from the Mod options.
+miaonet_oobe_start= Start Tour
+miaonet_oobe_button_skip= Skip Tour
+miaonet_oobe_button_skip_tip=
+	If you're upgrading from an older version, we still recommend taking the tour once.
+	It may cover new features in this version and things you might have missed.
+miaonet_oobe_prev= Previous
+miaonet_oobe_next= Next
+miaonet_oobe_finish= Finish
+
+miaonet_oobe_login_header= Login
+miaonet_oobe_login_desc=
+	Open the Mod options, find MiaoNet and press "Login"
+	to start logging in.
+	The game opens your browser on the authorization page;
+	press "Authorize", and the page telling you
+	authorization is ready means you are logged in.
+	You have to authorize within two minutes, on the same
+	device.
+miaonet_oobe_login_local=
+	This build does not use forum authorization.
+	Fill in your name and other info in the Mod options first,
+	then turn on "Connected" below.
+
+miaonet_oobe_connect_header= Connecting
+miaonet_oobe_connect_desc=
+	Back in the game, turn on "Connected" to connect
+	to the server.
+	"Connected" in the bottom left with the server welcome
+	message means you are in.
+	Enable "Connect on game start" below to connect on
+	every game start.
+
+miaonet_oobe_playerlist_header= Player List
+miaonet_oobe_playerlist_desc=
+	Press | to open the player list, which shows the state
+	of everyone on the server; press it again to close.
+	Use | and | to scroll the list.
+
+
+miaonet_oobe_chat_header= Chat
+miaonet_oobe_chat_desc=
+	Press | to open the chat, where you can
+	read the message history and start typing right away.
+	Use | and | to scroll the message history.
+	Press | to send, or | to discard and close the chat
+	(your draft is not saved).
+	The history starts when you connect, so you cannot read
+	messages from before,
+	and an unexpected disconnect clears it.
+
+miaonet_oobe_command_header= Commands
+miaonet_oobe_command_desc=
+	Type "/" in the chat to start a command; a completion
+	list pops up,
+	pick with the arrow keys and press Tab to complete.
+	Type "/help" to list every available command.
+	You can also bind an "Input Commands" key to open the
+	chat and start typing at once.
+
+miaonet_oobe_players_header= Players in the Map
+miaonet_oobe_players_desc=
+	Other players in the same map are shown in game, and
+	they see you as well.
+	Their names are shown above their heads; if they get in
+	the way,
+	you can lower the opacity of players and player names
+	in the options.
+
+miaonet_oobe_emote_shortcut_header= Emote Shortcuts
+miaonet_oobe_emote_shortcut_desc=
+	Press 1 ~ 8 in a map to send the emote bound to that
+	key;
+	everyone in the map sees it.
+	You can edit emotes and their key bindings in the options.
+
+miaonet_oobe_emote_command_header= Text Emotes
+miaonet_oobe_emote_command_desc=
+	Use "/emote text", or "/e text" for short, to send a
+	text emote.
+	Completions pop up here as well.
+
+miaonet_oobe_emote_editor_header= Edit Emotes
+miaonet_oobe_emote_editor_desc=
+	Change the emotes bound to keys 1 ~ 8 in the in-game editor.
+	Choose whether to use a mouse with the option below.
+
+miaonet_oobe_teleport_header= Teleport
+miaonet_oobe_teleport_desc=
+	"/teleport player", or "/tp player" for short, teleports you to that player.
+	"/random-teleport", or "/rtp", picks a random player as the target.
+	"/back" returns you to the room you were in, at one of its spawn points.
+	If the other player is in a modded map, you need that mod installed and enabled to teleport to them.
+	Players taking a golden strawberry are never picked by random teleport, but can still be targeted on purpose.
+
+miaonet_oobe_watch_header= Watching
+miaonet_oobe_watch_desc=
+	"/watch player", or "/wt player", spectates that player.
+	"/unwatch", or "/uw", stops watching and places you at a spawn point of
+	the room the watched player is in.
+	You can only watch players in the same map; while watching you disappear from the map for everyone else.
+
+miaonet_oobe_mention_header= Mentions & Whispers
+miaonet_oobe_mention_desc=
+	Mention: typing "@player" in a message also plays a
+	sound for that player.
+	Whisper: "/whisper player message", or "/w player
+	message", sends a private message.
+	Completions pop up for commands and player names:
+	pick with | and |, confirm with |.
+
+miaonet_oobe_interactions_header= Player Interactions
+miaonet_oobe_interactions_desc=
+	With player interactions on, you and other players can bounce off and throw each other.
+	This heavily affects normal play for both sides, so only turn it on when you need it.
+
+miaonet_oobe_channel_header= Channels
+miaonet_oobe_channel_desc=
+	Channels work like rooms in other multiplayer games:
+	in the same map, players in the same channel can see
+	each other, and others cannot.
+	Use "/channel name" or "/join name" to join a channel,
+	creating it if it does not exist.
+	The default main channel is called "main";
+	"/join main" takes you back to it.
+	You cannot see the map other channels' players are in,
+	cannot watch them and cannot pick them as a teleport
+	target, but you can still mention or whisper to them.
+
+miaonet_oobe_channel_private_header= Private Channels
+miaonet_oobe_channel_tip=
+	A channel whose name starts with a half-width "!" is
+	private.
+	Players outside cannot see the name of a private
+	channel, but if they learn it and type it exactly, they
+	can still join; the name they type must start with "!"
+	as well.
+	Players inside a private channel can see the current
+	channel name in the player list,
+	so mind your screenshots and avoid leaking it by
+	accident.
+
+miaonet_oobe_chat_scopes_header= Chat Scopes
+miaonet_oobe_chat_scopes_desc=
+	Chat scopes: the server has "Global", "Channel"
+	and "Map" scopes, and the chat has an extra "All"
+	tab holding every message you received.
+	Switch tabs with | + | / |.
+	A message sent from the "All" tab goes to the "Global"
+	scope.
+	Join / leave messages, server announcements and
+	whispers show up in every tab.
+	With the input box empty, press | to cycle the chat scope
+	for your next message.
+
+miaonet_oobe_photo_header= Group Photo Mode
+miaonet_oobe_photo_desc=
+	When taking a group photo with many players, group
+	photo mode is strongly recommended
+	for easier positioning and lower server bandwidth:
+	use "/group-photo-mode", or "/hy" for short, to enable
+	it.
+	A platform then appears in the picture and follows your
+	mouse.
+	Click | to pin the platform and teleport to its center;
+	once pinned, | hides the platform and | unpins it.
+	Other players never see your platform and will just see
+	you floating in the air.
+	While standing on the platform you cannot collect red
+	strawberries, so you can carry one.
+
+miaonet_oobe_fireworks_header= Fireworks
+miaonet_oobe_photo_tip=
+	Enable the "Fireworks" option below and bind
+	"Create Fireworks",
+	then press | to launch fireworks.
+	Fireworks heavily affect other players' normal play,
+	so only use them when it fits (e.g. a photo party).
+
+miaonet_oobe_alchemy_header= Golden Protection
+miaonet_oobe_alchemy_desc=
+	Golden protection: while carrying a golden strawberry or similar challenge berry,
+	you are never picked by random teleport until you finish it or lose the berry.
+	Picking up such a berry also turns player interactions off automatically;
+	turn them back on manually if you still want them.
+
+miaonet_oobe_livemode_header= Live Mode
+miaonet_oobe_livemode_desc=
+	Live mode blocks every player's messages and emotes and stops you from sending your own;
+	in the player list it hides the room name of every player (including yourself), and if
+	other players are in modded maps you do not have, their map names are hidden as well.
+	You still receive join / leave messages (which can be turned off separately) and announcements.
+	Unlike other games, live mode does not hide nicknames or avatars, and it is never saved.
+
+miaonet_oobe_interface_header= Interface
+miaonet_oobe_interface_desc=
+	If the player list and chat text look too small, tune them in the "UI" submenu below.
+	To get close to the 0.4.1-alpha5 look, set "Player List UI Scale" and "Chat UI Scale" to 10,
+	and "Chat Message Padding Height" to 2.
+
+miaonet_oobe_finish_header= That's It!
+miaonet_oobe_finish_desc=
+	This tour only covers the basics; plenty more is not explained here
+	(rich text messages and custom emotes, for example), so check the advanced guides.
+	You can always use "/help" to list every available command.
+	Have fun on MiaoNet!
+miaonet_oobe_finish_guide_in_browser= Read this guide in your browser
+
 miaonet_menu_options= MiaoNet
 miaonet_options_title= MiaoNet Options
 
@@ -7,11 +220,16 @@ miaonet_options_login= Login
 miaonet_options_login_tip=
 	This will open your browser to
 	log in to the MiaoNet forum.
+miaonet_options_login_open_failed= Failed to open browser. Please use the link in the clipboard.
 miaonet_options_last_logged_in_name= Last Logged In As:
 
 miaonet_options_custom_auth_name= Name:
 miaonet_options_custom_auth_prefix= Prefix:
 miaonet_options_custom_auth_avatar_url= Avatar Url:
+miaonet_options_use_external_avatar= Use External Avatar
+miaonet_options_avatar_character= Character:
+miaonet_options_avatar_animation= Animation:
+miaonet_options_avatar_frame= Frame:
 miaonet_options_custom_auth_tip_in_game= Go to the main menu and press to edit.  
 miaonet_options_custom_auth_tip= Press to edit.
 
@@ -27,15 +245,27 @@ miaonet_options_show_avatar= Show Avatar
 miaonet_options_show_avatar_tip=
 	Whether to display your and others' avatars.
 	This doesn't affect the connection to the server.
+	Changes take effect after reconnecting to the server.
+miaonet_options_avatar_shape= Avatar Shape
+miaonet_options_avatar_shape_tip= 
+	Changes the shape of avatars displayed in game.
+	Changes take effect after reconnecting to the server.
+miaonet_options_avatar_shape_rectangle= Rectangle
+miaonet_options_avatar_shape_circle= Circle
+miaonet_options_avatar_shape_roundedrectangle= Rounded Rectangle
 miaonet_options_show_own_name= Show Own Name
 miaonet_options_player_light= Add Lights To Other Players
 miaonet_options_ui= UI
 miaonet_options_player_list_ui_scale= Player List UI Scale
+miaonet_options_player_list_background_opacity= Player List Background Opacity
 miaonet_options_chat_ui_scale= Chat UI Scale
 miaonet_options_chat_message_padding= Chat Message Padding Height
 miaonet_options_chat_background_opacity= Chat Background Opacity
+miaonet_options_blurred_background= Blurred Background
+miaonet_options_blurred_background_tip= This may slightly affect performance.
 miaonet_options_chat_text_opacity= Chat Text Opacity
 miaonet_options_chat_display_duration= Chat Display Duration
+miaonet_options_chat_width= Chat Wrap Width
 miaonet_options_idle_chat_height= Chat Height
 miaonet_options_active_chat_height= Active Chat Height
 miaonet_options_message_folding= Fold Repeated Messages
@@ -44,7 +274,7 @@ miaonet_options_fold_counter_fancy= Fancy
 miaonet_options_fold_counter_subtle= Plain
 miaonet_options_fold_window= Fold Window (Seconds)
 miaonet_options_player_opacity= Player Opacity
-miaonet_options_self_name_opactiy= Self Name Opacity
+miaonet_options_self_name_opacity= Self Name Opacity
 miaonet_options_player_name_opacity= Name Opacity
 miaonet_options_offscreen_player_name_opacity= Off-screen Name Opacity
 miaonet_options_distance_based_opacity= Player Distance Based Opacity
@@ -65,23 +295,61 @@ miaonet_options_player_audio_volume= Other Players Audio volume
 
 miaonet_options_interactions= Interactions
 miaonet_options_player_interactions= Player Interactions
+miaonet_options_old_interaction_behavior= Legacy Interaction Behavior
+miaonet_options_old_interaction_behavior_tip= Use CelesteNet's interaction behavior
+	Allow bouncing on other players while they are paused.
 miaonet_options_live_mode= Live Mode
+miaonet_options_live_mode_off= Off
+miaonet_options_live_mode_on= On
+miaonet_options_live_mode_webonly= Web only
 miaonet_options_live_mode_tip=
-	This will disable chat, block all chat messages 
-	and emotes from any players,
-	and hide unknown maps in the player list.
+	This disables chat, blocks all chat messages and emotes from any player,
+	and hides unknown map names and room names in the player list.
+	You can still view them on the MiaoNet Web page outside the game.
+	Web only does not affect the game; it only allows access to MiaoNet Web.
 	This option will not be saved.
+miaonet_options_open_web= Open MiaoNet Web
+miaonet_web_start_failed= Unable to start the local web page. Check the log.
+miaonet_web_open_failed= Unable to open the browser. The link has been copied to the clipboard; please open it manually.
 miaonet_options_fireworks= Fireworks
 miaonet_options_fireworks_tip=
 	Enables fireworks functionality.
 	When enabled, you can send fireworks 
 	and receive them from other players.
 	This option will not be saved.
-miaonet_options_open_emotes_file= Open Emotes File
-miaonet_options_open_emotes_file_tip= 
-	Open the emotes file of this mod.
-	Select a text editor for it if needed.
-miaonet_options_reload_emote_settings= Reload Emote Settings
+miaonet_options_emote_editor_mouse= Use Mouse in Emote Editor
+miaonet_options_emote_editor= Edit Emotes
+miaonet_options_emote_editor_roster= Emotes
+miaonet_options_emote_editor_edit= Edit
+miaonet_options_emote_editor_preview= Preview
+miaonet_options_emote_editor_animation= Animation
+miaonet_options_emote_editor_text= Text
+miaonet_options_emote_editor_frame_rate= Frame Rate
+miaonet_options_emote_editor_loop= Loop
+miaonet_options_emote_editor_play= Play
+miaonet_options_emote_editor_region= Switch Panel
+miaonet_options_emote_editor_done= Done
+miaonet_options_emote_editor_frames= frames
+miaonet_options_emote_editor_split= Split
+miaonet_options_emote_editor_pick= Choose an Emote
+miaonet_options_emote_editor_texture_from= This texture is from (0)
+miaonet_options_emote_editor_missing_mod= Players without this mod may not see it in your emote.
+miaonet_options_emote_editor_add= Add
+miaonet_options_emote_editor_delete_title= Delete emote?
+miaonet_options_emote_editor_delete= Delete
+miaonet_options_emote_editor_cancel= Cancel
+miaonet_options_emote_editor_switch_title= Clear frames and switch atlas?
+miaonet_options_emote_editor_switch= Clear and switch
+miaonet_options_emote_editor_bind= Press a new key to bind this emote
+miaonet_options_emote_editor_save_title= Save emote changes?
+miaonet_options_emote_editor_save= Save and Exit
+miaonet_options_emote_editor_empty_title= Empty emotes: (0)
+miaonet_options_emote_editor_remove_empty= Remove Empty Emotes and Save
+miaonet_options_emote_editor_continue= Continue Editing
+miaonet_options_emote_editor_discard= Discard Changes
+miaonet_options_emote_editor_invalid= Cannot save emote #(0)
+miaonet_options_emote_editor_back= Back
+miaonet_options_open_oobe= Open Onboarding Tour
 miaonet_options_key_bindings= Key Bindings
 
 miaonet_options_behaviours= Behaviours
@@ -111,13 +379,12 @@ miaonet_options_new_messages_showing_mode_hideall= Hide All
 
 miaonet_options_button_chat= Open Chat
 miaonet_options_button_chat_command= Input Commands
+miaonet_options_button_chat_tab_focus= Focus Chat Channel Toggles
 miaonet_options_button_player_list= Open Player List
 miaonet_options_button_create_fireworks= Create Fireworks
 miaonet_options_button_player_list_scroll_up= Scroll Up Player List
 miaonet_options_button_player_list_scroll_down= Scroll Down Player List
 miaonet_options_button_emote_wheel_send_emote= Emote Wheel Send Emote
-miaonet_options_button_emotes= Emotes
-miaonet_options_button_emote_i= Send Emote (0)
 
 miaonet_options_sync_mode_none= OFF
 miaonet_options_sync_mode_receive= Receive Only
@@ -139,11 +406,18 @@ miaonet_platform_type_core= Core
 miaonet_platform_type_moon= Moon
 
 miaonet_connection_status_connecting= Connecting...
+miaonet_connection_status_tcp= Connecting to server...
+miaonet_connection_status_tls= Establishing secure connection...
+miaonet_connection_status_version_check= Checking version...
 miaonet_connection_status_authenticating= Authenticating...
+miaonet_connection_status_initializing= Waiting for initial data...
 miaonet_connection_status_version_not_match= Local version (0) mismatches server version (1)
 miaonet_connection_status_invalid_token_data= Login session not valid. Please log in again
 miaonet_connection_status_suspended= You are suspended from this server
+miaonet_connection_status_suspended_with_message= You are suspended from this server. (0)
 miaonet_connection_status_internal_server_error= Internal server error. Please report this issue
+miaonet_connection_status_invalid_player_name= Invalid player name: player names cannot contain whitespace or control characters
+miaonet_connection_status_already_logged_in= This account is already logged in to the server
 miaonet_connection_status_connected= Connected
 miaonet_connection_status_disconnecting= Disconnecting...
 miaonet_connection_status_disconnected= Disconnected
@@ -151,11 +425,14 @@ miaonet_connection_status_disconnected_exceptionally= Disconnected exceptionally
 miaonet_connection_status_disconnected_exceptionally_with_reason= Disconnected exceptionally. (0)
 miaonet_connection_status_disconnected_locally_exceptionally_with_reason= Disconnected locally exceptionally. (0)
 miaonet_connection_status_cancelled= Connection cancelled
+miaonet_connection_status_mods_changed= Thrid-party mods changed. Please reconnect
 miaonet_connection_status_kicked= Kicked from server. (0)
 miaonet_connection_status_no_token= Please login first
-miaonet_connection_status_no_name= Please name first
+miaonet_connection_status_no_name= Please set name first
 miaonet_connection_status_connect_failed_with_reason= Connect failed. (0)
-miaonet_connection_status_connection_aborted= Connection aborted
+miaonet_connection_status_connect_timeout= Connection timed out
+miaonet_connection_status_idle_timeout= Disconnected after no data was received from the server
+miaonet_connection_status_connection_aborted= Connection was forcibly closed
 miaonet_connection_status_ssl_error= Connection SSL Error：(0) ((1))
 miaonet_connection_status_revocation_check_failed= Connection establishment failed. Failed to check certificate revocation status.
 
@@ -172,7 +449,7 @@ miaonet_command_status_need_in_level= This command needs to be run in the map
 miaonet_command_status_player_not_found= Player "(0)" not found
 miaonet_command_status_player_not_in_map= Player "(0)" is not in a map
 miaonet_command_status_player_is_self= "(0)" is yourself!
-miaonet_command_status_player_map_missing= Map "(1)" where player "(0)" is in is missing
+miaonet_command_status_player_map_missing= Player (0)'s map is not installed. Type /ms to get its mod information.
 miaonet_command_status_no_available_player= No player in map & not taking golden strawberry
 miaonet_command_status_channel_not_found= Channel "(0)" not found
 miaonet_command_help_title= == MiaoNet Command Help ((0)) ==
@@ -205,11 +482,20 @@ miaonet_commands_teleport_s0_name= Player
 miaonet_commands_teleport_s0_description= The player that teleported to.
 miaonet_commands_clear_description= Clear chat history.
 miaonet_commands_back_description= Back to where you teleported.
-miaonet_commands_group_photo_mode_description= Toggle group photo mode. This reduces your network update frequency.
+miaonet_commands_group_photo_mode_description= Toggle group photo mode. This reduces your network update frequency and prevents strawberries from being settled on safe ground.
 miaonet_commands_interactions_description= Toggle player interactions.
 miaonet_commands_locate_description= Locate a player.
 miaonet_commands_locate_s0_name= Player
 miaonet_commands_locate_s0_description= The player that being located.
+miaonet_commands_here_description= Show players in the current view, room, or map.
+miaonet_commands_here_s0_name= Scope
+miaonet_commands_here_s0_description= The view, room, or map to list players in.
+miaonet_commands_here_scope_View= view
+miaonet_commands_here_scope_Room= room
+miaonet_commands_here_scope_Map= map
+miaonet_commands_here_separator= ,
+miaonet_commands_here_header= There are (1) players in the current (0):
+miaonet_commands_here_invalid_scope= Choose view, room, or map.
 miaonet_commands_watch_description= Watch a player.
 miaonet_commands_watch_s0_name= Player
 miaonet_commands_watch_s0_description= The player to be watched.
@@ -217,19 +503,12 @@ miaonet_commands_unwatch_description= Stop watching a player.
 miaonet_commands_channel_description= Join or create a channel.
 miaonet_commands_channel_s0_name= Name
 miaonet_commands_channel_s0_description= The name of channel to join or create.
-miaonet_commands_chat_description= Set default chat channel type.
-miaonet_commands_chat_s0_name= Type
-miaonet_commands_chat_s0_description= Chat channel type (global/g channel/c map/m).
-miaonet_commands_global_chat_description= Send a global chat.
-miaonet_commands_global_chat_s0_name= Text
-miaonet_commands_global_chat_s0_description= Chat message.
-miaonet_commands_channel_chat_description= Send a channel chat.
-miaonet_commands_channel_chat_s0_name= Text
-miaonet_commands_channel_chat_s0_description= Chat message.
-miaonet_commands_map_chat_description= Send a map chat.
-miaonet_commands_map_chat_s0_name= Text
-miaonet_commands_map_chat_s0_description= Chat message.
+miaonet_commands_channel_invalid_channel_name= Invalid channel name "(0)": channel names cannot contain whitespace or control characters
+miaonet_commands_chat_description= Set the default chat channel to send messages to.
+miaonet_commands_chat_s0_name= Channel
+miaonet_commands_chat_s0_description= Key or name of a sendable chat channel.
 
+miaonet_commands_emote_unavailable= Not in a map or player does not exist
 miaonet_commands_teleport_notice=
 	By default, using the Teleport command saves your current progress and switches to a temporary save file.
 	You can change this behavior in the settings under "Teleport Command Temporary Save".
@@ -241,16 +520,32 @@ miaonet_commands_teleport_failed_nosuchplayer= no such player
 miaonet_commands_teleport_failed_otherdenied= the other denied
 miaonet_commands_teleport_failed_otherdoesnotresponse= the other does not response
 miaonet_commands_teleport_failed_exceed_limit= teleport frequency limit exceeded
+miaonet_commands_teleport_timeout= Teleport failed, the remote request timed out
+miaonet_commands_teleport_canceled= Teleport canceled
+miaonet_commands_request_timeout= The request timed out
+miaonet_commands_request_canceled= The request was canceled
 miaonet_commands_teleport_success= Teleported to (0)
 miaonet_commands_teleport_success_nosession= Teleported to (0)'s location
 miaonet_commands_teleport_back_notice= You're currently using a temporary save. Type "/back" to return to your original save.
+miaonet_commands_whisper_failed_no_such_player= Could not find player (0)
+miaonet_commands_whisper_failed_denied= (0) declined your private message
 miaonet_commands_back_no_back= No previous location to return to.
 miaonet_commands_back_backed= Returned to previous location.
 miaonet_commands_group_photo_mode_on= Group photo mode is on
 miaonet_commands_group_photo_mode_off= Group photo mode is off
 miaonet_commands_interactions_on= Player interactions is on
 miaonet_commands_interactions_off= Player interactions is off
-miaonet_commands_locate_message= Player (0) is in map (1)
+miaonet_commands_locate_message= Player (0) is in map (1), side (2)
+miaonet_commands_locate_message_map_missing= Player (0) is in map (1), side (2), which is not installed locally. Type /ms to request its mod information.
+miaonet_commands_mod_share_description= Request mod information for the target player's map. After retrieving it, return to the main menu and install it from MiaoNet's Mod Options.
+miaonet_commands_mod_share_no_target= No missing map to query. Use /locate or /tp to find a player in a map you do not have.
+miaonet_commands_mod_share_queued= Retrieved and added to the install list. Return to the main menu, then select "Mod Share" in MiaoNet's Mod Options to install it.
+miaonet_commands_mod_share_target_invalid= The target player's state changed (they went offline, left your channel, or changed maps). Locate the map again.
+miaonet_commands_mod_share_no_info= Could not get mod information for this map.
+miaonet_commands_mod_share_no_response= The target player's client did not respond.
+miaonet_mod_share_menu_button= Mod Share
+miaonet_mod_share_install_list= Mods to install:
+miaonet_mod_share_install_list_entry= (0) ((1))
 miaonet_commands_watch_watching= Watching player (0)
 miaonet_commands_watch_others_watching= Player (0) is already watching others
 miaonet_commands_watch_not_same_map= You're not in map (1) where (0) in
@@ -263,13 +558,8 @@ miaonet_lb= [
 miaonet_rb= ]
 miaonet_chat_whisper_sent= {+ miaonet_lb}whisper to (0){+ miaonet_rb} (1)
 miaonet_chat_whisper_received= {+ miaonet_lb}whisper{+ miaonet_rb} (0)
-miaonet_chat_map_chat= {+ miaonet_lb}Map Chat{+ miaonet_rb}
-miaonet_chat_channel_chat= {+ miaonet_lb}Channel Chat{+ miaonet_rb}
 
-miaonet_initial_chat_tab_name= All
-miaonet_chat_channel_name_global= Global
-miaonet_chat_channel_name_channel= Channel
-miaonet_chat_channel_name_map= Map
+miaonet_initial_chat_tab_name= Global
 
 miaonet_oui_conflict_title= MiaoNet Mod Conflict
 miaonet_oui_conflict_description=
@@ -278,9 +568,10 @@ miaonet_oui_conflict_description=
 	MiaoNet version: v(0)
 	CelesteNet version: v(1)
 
-	Unfortunately, these mods conflict with each other.
-	You can avoid this issue by disabling either mod after exiting the game.
-miaonet_oui_conflict_exit_game= Exit Game
+	Compatibility between them is not guaranteed. You can choose to:
+miaonet_oui_conflict_exit= Exit
+miaonet_oui_conflict_continue= Continue
+miaonet_oui_conflict_continue_description= Warning: This may cause unexpected behavior or incompatibilities.
 
 miaonet_interactions_off_on_collecting_golden= Player interactions disabled due to picking up a golden berry.
 miaonet_group_photo_mode_off_on_map_change= Group photo mode disabled due to location changing.

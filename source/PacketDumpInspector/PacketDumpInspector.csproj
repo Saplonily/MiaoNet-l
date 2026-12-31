@@ -1,21 +1,18 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
-	<PropertyGroup>
-		<OutputType>Exe</OutputType>
-		<TargetFramework>net8.0</TargetFramework>
-		<ImplicitUsings>enable</ImplicitUsings>
-		<Nullable>enable</Nullable>
-		<DefineConstants>$(DefineConstants);INSPECTOR</DefineConstants>
-	</PropertyGroup>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
 
-	<ItemGroup>
-		<Compile Include="../MiaoNet.Shared/**/*.cs"
-             Exclude="../MiaoNet.Shared/PlayerExtensions.cs"
-             LinkBase="0-Shared" />
-	</ItemGroup>
+  <ItemGroup>
+    <Compile Include="../MiaoNet.Shared/**/*.cs" LinkBase="0-Shared" />
+  </ItemGroup>
 
-	<PropertyGroup>
-		<AnalysisModeGlobalization>None</AnalysisModeGlobalization>
-	</PropertyGroup>
+  <PropertyGroup>
+    <AnalysisModeGlobalization>None</AnalysisModeGlobalization>
+  </PropertyGroup>
 
 </Project>

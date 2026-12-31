@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace MiaoNet.Server;
 
-public sealed partial class MiaoHttpService
+internal sealed partial class MiaoHttpService
 {
     private static readonly string AdminPagePath
         = Path.Combine(AppContext.BaseDirectory, "Http", "Admin", "admin.html");

@@ -1,3 +1,188 @@
+miaonet_oobe_title= 欢迎来到 MiaoNet！
+miaonet_oobe_welcome=
+	这里是蔚蓝群服 MiaoNet。
+	这份引导取自群服的上手指南，会带你了解登录、连接与常用功能。
+	之后随时可以在 Mod 选项里重新打开它。
+miaonet_oobe_start= 开始引导
+miaonet_oobe_button_skip= 跳过引导
+miaonet_oobe_button_skip_tip=
+	如果你是从旧版本升级上来的，我们仍然建议观看一遍。
+	这其中可能包含新版本新增的内容以及一些你可能遗漏的内容。
+miaonet_oobe_prev= 上一步
+miaonet_oobe_next= 下一步
+miaonet_oobe_finish= 完成
+
+miaonet_oobe_login_header= 登录
+miaonet_oobe_login_desc=
+	打开 Mod 选项，找到 MiaoNet，选中「登录」条目
+	以发起登录。
+	游戏会自动打开浏览器并展示授权页面，点击「授权」按钮，
+	出现授权就绪的页面即为登录成功。
+	你需要在发起登录后的两分钟内，在同一设备上完成授权。
+miaonet_oobe_login_local=
+	当前构建不使用论坛授权，
+	请先在 Mod 选项里填写你的名称等信息，
+	再选中下面的「连接」。
+
+miaonet_oobe_connect_header= 连接
+miaonet_oobe_connect_desc=
+	登录成功后回到游戏，选中「连接」条目即可连接到服务器。
+	左下角出现「连接成功」并展示服务器欢迎语，即为连接成功。
+	如果希望每次启动游戏时都自动连接，可以开启下面的「游戏启动时连接」。
+
+miaonet_oobe_playerlist_header= 玩家列表
+miaonet_oobe_playerlist_desc=
+	按下 | 即可打开玩家列表，展示服务器内所有玩家的状态；
+	再次按下即可关闭。
+	使用 | 与 | 可以上下滚动玩家列表。
+
+
+miaonet_oobe_chat_header= 聊天栏
+miaonet_oobe_chat_desc=
+	按下 | 即可打开聊天栏，翻阅消息记录，直接打字即可输入消息。
+	使用 | 与 | 滚动消息记录。
+	按下 | 发送消息，或按下 | 放弃并关闭聊天栏
+	（已输入的草稿不会保存）。
+	消息记录从连接服务器开始记录，你无法翻阅连接服务器之前的消息，
+	意外断连也会清空消息记录。
+
+miaonet_oobe_command_header= 指令与补全
+miaonet_oobe_command_desc=
+	在聊天栏中输入「/」即可开始输入指令，过程中会弹出补全提示，
+	使用方向键上下选择补全项，然后按下 Tab 补全。
+	输入「/help」可以查看所有可用的指令。
+	你也可以配置「输入指令」的键位，一键打开聊天栏并立即开始输入指令。
+
+miaonet_oobe_players_header= 地图内的玩家
+miaonet_oobe_players_desc=
+	游戏内会显示同一地图内的其他玩家，他们也会看到你。
+	玩家头顶会显示名称，如果觉得视野被遮挡，
+	可以在设置里降低玩家或玩家名称的不透明度。
+
+miaonet_oobe_emote_shortcut_header= 表情快捷键
+miaonet_oobe_emote_shortcut_desc=
+	在地图内按下数字键 1 ~ 8，即可发送对应键位绑定的表情，
+	地图内的玩家都会看到。
+	你可以在设置中编辑表情以及对应的快捷键。
+
+miaonet_oobe_emote_command_header= 文本表情
+miaonet_oobe_emote_command_desc=
+	使用指令「/emote 文本」或简写「/e 文本」可发送文本表情。
+	输入指令时同样会弹出补全提示。
+
+miaonet_oobe_emote_editor_header= 编辑表情
+miaonet_oobe_emote_editor_desc=
+	数字键 1 ~ 8 绑定的表情可以在游戏内编辑器中修改。
+	可以通过下方选项设置是否使用鼠标操作编辑器。
+
+miaonet_oobe_teleport_header= 传送
+miaonet_oobe_teleport_desc=
+	「/teleport 玩家」或简写「/tp 玩家」可传送到该玩家身边。
+	「/random-teleport」或简写「/rtp」会随机选择一位玩家作为目标。
+	「/back」可回到传送前的房间，你将出现在该房间的某个重生点处。
+	如果对方正在游玩 Mod 地图，你需要安装并启用对应的 Mod，才可以传送到对方身边。
+	正在炼金的玩家不会成为随机传送的目标，但仍然可能成为定向传送的目标。
+
+miaonet_oobe_watch_header= 观战
+miaonet_oobe_watch_desc=
+	「/watch 玩家」或简写「/wt 玩家」可观战对应玩家。
+	「/unwatch」或简写「/uw」退出观战，你会出现在对方所在房间的某个重生点处。
+	你只能观战同一张地图内的玩家；观战过程中你会从地图内消失，其他玩家不会看到你。
+
+miaonet_oobe_mention_header= 提及与私聊
+miaonet_oobe_mention_desc=
+	提及：在消息文本中输入「@玩家」，对方收到这条消息时
+	会同时收到音效提醒。
+	私聊：「/whisper 玩家 消息」或简写「/w 玩家 消息」
+	可向对应玩家发送私聊消息。
+	输入指令与玩家名称时都会弹出补全提示，
+	用 | 与 | 选择补全项，按 | 补全。
+
+miaonet_oobe_interactions_header= 玩家交互
+miaonet_oobe_interactions_desc=
+	开启玩家交互后，双方可以互相踩头和抛接。
+	这会大幅影响双方正常过关，请仅在需要的时刻开启。
+
+miaonet_oobe_channel_header= 频道
+miaonet_oobe_channel_desc=
+	频道功能类似于其它联机游戏中的房间：
+	同一地图内，相同频道里的玩家互相可见，不同频道里的玩家互不可见。
+	使用「/channel 频道」或「/join 频道」可加入频道，
+	频道不存在时会自动创建。
+	默认的主频道名称为「main」，「/join main」
+	可以回到主频道。
+	你无法看到其它频道玩家所在的地图，无法观战他们，
+	也无法选定他们为传送目标；
+	但你仍然可以提及他们，或者与他们私聊。
+
+miaonet_oobe_channel_private_header= 私有频道
+miaonet_oobe_channel_tip=
+	频道名称以半角叹号「!」开头时，该频道为私有频道。
+	频道外的玩家无法看到私有频道的名称；但如果得知并
+	准确输入了名称，依然能够加入，加入时输入的频道名称
+	也需要以「!」开头，也就是和创建时的输入完全一致。
+	在私有频道内的玩家可以在玩家列表中看到当前频道
+	名称，
+	截图时请留意，避免意外泄露。
+
+miaonet_oobe_chat_scopes_header= 聊天域
+miaonet_oobe_chat_scopes_desc=
+	聊天域：群服包含「公屏」「频道」「地图」三个聊天域，
+	另外聊天栏还有一个「全部」标签页，
+	包含自己收到的所有消息。
+	使用 | + | / | 切换标签页。
+	在「全部」标签页发送的消息，会发送到「公屏」聊天域。
+	玩家进出消息、服务器公告和私聊消息
+	会在所有标签页显示。
+	输入框为空时按下 |，即可循环切换下一条消息的发送聊天域。
+
+miaonet_oobe_photo_header= 合影模式
+miaonet_oobe_photo_desc=
+	如果希望与众多玩家一同合影，为了便于站位调整，
+	以及降低服务器带宽压力，强烈建议开启合影模式：
+	使用「/group-photo-mode」或简写「/hy」即可开启。
+	开启后画面中会出现一个平台，可以用鼠标控制移动。
+	点击 | 将固定平台，自己会瞬移到平台中心；
+	平台固定后，点击 | 可隐藏平台，点击 | 可解除固定。
+	其他玩家始终不会看到你的合影平台，在他们的视角里你将悬浮在空中。
+	站上合影平台时你不会吃到红草莓，因此你可以携带红草莓合影。
+
+miaonet_oobe_fireworks_header= 烟花
+miaonet_oobe_photo_tip=
+	开启下方的「烟花」选项并配置「生成烟花」的键位后，
+	按下 | 即可点放烟花。
+	烟花功能会大幅影响其他玩家正常过关，
+	请仅在需要的时刻（例如合影庆祝）使用。
+
+miaonet_oobe_alchemy_header= 炼金保护
+miaonet_oobe_alchemy_desc=
+	炼金保护：如果你携带了金草莓或类似挑战草莓，你不会成为其他玩家随机传送的目标，
+	直到你完成炼金或失去金草莓为止。
+	当你捡起金草莓或类似挑战草莓时，玩家交互功能将自动关闭，如有需要可以自行手动开启。
+
+miaonet_oobe_livemode_header= 直播模式
+miaonet_oobe_livemode_desc=
+	开启后会屏蔽所有玩家的消息和表情，自己也无法发送消息和表情；
+	玩家列表中会隐藏所有玩家（包括自己）所在的房间名称，
+	如果其他玩家正在游玩 Mod 地图，而你没有安装并启用对应的 Mod，
+	玩家列表中还会隐藏这些玩家所在的地图名称。
+	你仍然会收到玩家进出消息（可单独关闭）和服务器公告。
+	与其它联机游戏不同，直播模式不会隐藏玩家昵称和头像，并且该选项不会被保存。
+
+miaonet_oobe_interface_header= 界面
+miaonet_oobe_interface_desc=
+	如果觉得玩家列表和聊天栏的文字偏小，可以在下面的「界面」子菜单里调整。
+	想要接近 0.4.1-alpha5 的界面观感，可以把「玩家列表界面大小」和「聊天界面大小」改为 10，
+	把「聊天消息间隔高度」改为 2。
+
+miaonet_oobe_finish_header= 结语
+miaonet_oobe_finish_desc=
+	本引导只覆盖了基础常用的功能，还有很多功能没有讲解
+	（例如富文本消息和自定义表情），欢迎参阅其它高阶教程。
+	你可以随时使用指令「/help」查看所有可用的指令。
+	祝你在 MiaoNet 玩得开心！
+miaonet_oobe_finish_guide_in_browser= 在浏览器中阅读这份指南
+
 miaonet_menu_options= MiaoNet
 miaonet_options_title= MiaoNet 选项
 
@@ -6,11 +191,16 @@ miaonet_options_login_state= 登录状态
 miaonet_options_login= 登录
 miaonet_options_login_tip= 
 	这会打开浏览器访问 MiaoNet 论坛并进行登录。
+miaonet_options_login_open_failed= 打开浏览器失败，请手动使用剪切板中的链接进行访问
 miaonet_options_last_logged_in_name= 上次登录为：
 
 miaonet_options_custom_auth_name= 名称：
 miaonet_options_custom_auth_prefix= 头衔：
 miaonet_options_custom_auth_avatar_url= 头像链接：
+miaonet_options_use_external_avatar= 使用外部头像
+miaonet_options_avatar_character= 角色：
+miaonet_options_avatar_animation= 表情：
+miaonet_options_avatar_frame= 帧：
 miaonet_options_custom_auth_tip_in_game= 前往主界面后按下以修改
 miaonet_options_custom_auth_tip= 按下以修改
 
@@ -26,15 +216,27 @@ miaonet_options_show_avatar= 显示头像
 miaonet_options_show_avatar_tip=
 	是否显示自己和其他玩家的头像。
 	这并不会影响与服务器的连接。
+	变更生效需要重新连接服务器。
+miaonet_options_avatar_shape= 头像形状
+miaonet_options_avatar_shape_tip= 
+	修改头像在游戏中的显示形状。
+	变更生效需要重新连接服务器。
+miaonet_options_avatar_shape_rectangle= 矩形
+miaonet_options_avatar_shape_circle= 圆形
+miaonet_options_avatar_shape_roundedrectangle= 圆角矩形
 miaonet_options_show_own_name= 显示自己的名称
 miaonet_options_player_light= 为其他玩家添加光照
 miaonet_options_ui= 界面
 miaonet_options_player_list_ui_scale= 玩家列表界面大小
+miaonet_options_player_list_background_opacity= 玩家列表背景不透明度
 miaonet_options_chat_ui_scale= 聊天界面大小
 miaonet_options_chat_message_padding= 聊天消息间隔高度
 miaonet_options_chat_background_opacity= 聊天背景不透明度
+miaonet_options_blurred_background= 模糊背景
+miaonet_options_blurred_background_tip= 这可能会轻微影响性能。
 miaonet_options_chat_text_opacity= 聊天文本不透明度
 miaonet_options_chat_display_duration= 聊天显示时间
+miaonet_options_chat_width= 聊天自动换行宽度
 miaonet_options_idle_chat_height= 聊天高度
 miaonet_options_active_chat_height= 聚焦聊天高度
 miaonet_options_message_folding= 消息折叠
@@ -43,7 +245,7 @@ miaonet_options_fold_counter_fancy= 花哨
 miaonet_options_fold_counter_subtle= 朴素
 miaonet_options_fold_window= 折叠窗口（秒）
 miaonet_options_player_opacity= 玩家不透明度
-miaonet_options_self_name_opactiy= 自身名称不透明度
+miaonet_options_self_name_opacity= 自身名称不透明度
 miaonet_options_player_name_opacity= 名称不透明度
 miaonet_options_offscreen_player_name_opacity= 离屏名称不透明度
 miaonet_options_distance_based_opacity= 玩家近距离透明
@@ -64,21 +266,60 @@ miaonet_options_player_audio_volume= 玩家音频音量
 
 miaonet_options_interactions= 交互
 miaonet_options_player_interactions= 玩家交互
+miaonet_options_old_interaction_behavior= 旧交互行为
+miaonet_options_old_interaction_behavior_tip= 使用 CelesteNet 的交互行为
+	当其它玩家暂停时也可以进行踩头
 miaonet_options_live_mode= 直播模式
-miaonet_options_live_mode_tip= 
+miaonet_options_live_mode_off= 关闭
+miaonet_options_live_mode_on= 开启
+miaonet_options_live_mode_webonly= 仅网页
+miaonet_options_live_mode_tip=
 	这会禁用聊天，拒收来自任何玩家的聊天信息和表情，
-	以及隐藏玩家列表中未知的地图。
+	以及隐藏玩家列表中的未知地图名和房间名。
+	但是可以选择在游戏外的 MiaoNet 网页上继续查看它们。
+	仅网页模式不会影响游戏，只会允许访问 MiaoNet 网页。
 	此选项不会被保存。
+miaonet_options_open_web= 打开 MiaoNet 网页
+miaonet_web_start_failed= 无法启动本机网页，请查看日志。
+miaonet_web_open_failed= 无法打开浏览器，链接已复制到剪贴板，请手动访问。
 miaonet_options_fireworks= 烟花
 miaonet_options_fireworks_tip=
 	是否开启烟花功能。
 	开启后可以发送烟花以及接收来自其他玩家的烟花。
 	此选项不会被保存。
-miaonet_options_open_emotes_file= 打开表情文件
-miaonet_options_open_emotes_file_tip= 
-	使用默认打开方式打开本 Mod 的表情文件，
-	有需要时请选择文本编辑器作为打开方式。
-miaonet_options_reload_emote_settings= 重载表情设置
+miaonet_options_emote_editor_mouse= 表情编辑器使用鼠标
+miaonet_options_emote_editor= 编辑表情
+miaonet_options_emote_editor_roster= 表情
+miaonet_options_emote_editor_edit= 编辑内容
+miaonet_options_emote_editor_preview= 预览
+miaonet_options_emote_editor_animation= 动画
+miaonet_options_emote_editor_text= 文字
+miaonet_options_emote_editor_frame_rate= 帧率
+miaonet_options_emote_editor_loop= 循环
+miaonet_options_emote_editor_play= 播放
+miaonet_options_emote_editor_region= 切换区域
+miaonet_options_emote_editor_done= 完成
+miaonet_options_emote_editor_frames= 帧
+miaonet_options_emote_editor_split= 拆散
+miaonet_options_emote_editor_pick= 选取表情
+miaonet_options_emote_editor_texture_from= 该贴图来自 (0)
+miaonet_options_emote_editor_missing_mod= 未安装此 Mod 的玩家可能无法在表情中看到它
+miaonet_options_emote_editor_add= 加入
+miaonet_options_emote_editor_delete_title= 删除表情？
+miaonet_options_emote_editor_delete= 删除
+miaonet_options_emote_editor_cancel= 取消
+miaonet_options_emote_editor_switch_title= 清空已有帧并切换图集？
+miaonet_options_emote_editor_switch= 切换并清空
+miaonet_options_emote_editor_bind= 按新键设置 Emote 按键
+miaonet_options_emote_editor_save_title= 保存对表情的更改？
+miaonet_options_emote_editor_save= 保存并退出
+miaonet_options_emote_editor_empty_title= 存在 (0) 个空表情
+miaonet_options_emote_editor_remove_empty= 删除空表情并保存
+miaonet_options_emote_editor_continue= 继续编辑
+miaonet_options_emote_editor_discard= 放弃更改
+miaonet_options_emote_editor_invalid= 第 (0) 个表情无法保存
+miaonet_options_emote_editor_back= 返回
+miaonet_options_open_oobe= 打开初始引导界面
 miaonet_options_key_bindings= 按键设置
 
 miaonet_options_behaviours= 行为
@@ -106,13 +347,12 @@ miaonet_options_new_messages_showing_mode_hideall= 全不显示
 
 miaonet_options_button_chat= 打开聊天栏
 miaonet_options_button_chat_command= 输入指令
+miaonet_options_button_chat_tab_focus= 切换聊天频道开关光标
 miaonet_options_button_player_list= 打开玩家列表
 miaonet_options_button_create_fireworks= 生成烟花
 miaonet_options_button_player_list_scroll_up= 向上滚动玩家列表
 miaonet_options_button_player_list_scroll_down= 向下滚动玩家列表
 miaonet_options_button_emote_wheel_send_emote= 表情轮盘发送表情
-miaonet_options_button_emotes= 表情
-miaonet_options_button_emote_i= 发送表情 (0)
 
 miaonet_options_sync_mode_none= 关
 miaonet_options_sync_mode_receive= 仅接收
@@ -134,11 +374,18 @@ miaonet_platform_type_core= 核心
 miaonet_platform_type_moon= 再见
 
 miaonet_connection_status_connecting= 连接中…
+miaonet_connection_status_tcp= 连接服务器…
+miaonet_connection_status_tls= 建立安全连接…
+miaonet_connection_status_version_check= 检查版本…
 miaonet_connection_status_authenticating= 验证中…
+miaonet_connection_status_initializing= 等待初始数据…
 miaonet_connection_status_version_not_match= 本地版本 (0) 与服务器要求版本 (1) 不匹配
 miaonet_connection_status_invalid_token_data= 登录信息失效，请尝试重新登录
-miaonet_connection_status_suspended= 你已被此服务器封禁
+miaonet_connection_status_suspended= 您已被封禁
+miaonet_connection_status_suspended_with_message= 您已被封禁，(0)
 miaonet_connection_status_internal_server_error= 服务器内部异常，请反馈该问题
+miaonet_connection_status_invalid_player_name= 玩家名称无效：玩家名称不能包含空白字符或控制字符
+miaonet_connection_status_already_logged_in= 此账号已登录服务器
 miaonet_connection_status_connected= 连接成功
 miaonet_connection_status_disconnecting= 连接断开中…
 miaonet_connection_status_disconnected= 连接断开
@@ -146,11 +393,14 @@ miaonet_connection_status_disconnected_exceptionally= 连接异常断开
 miaonet_connection_status_disconnected_exceptionally_with_reason= 连接异常断开。(0)
 miaonet_connection_status_disconnected_locally_exceptionally_with_reason= 连接因本地异常断开。(0)
 miaonet_connection_status_cancelled= 连接取消
+miaonet_connection_status_mods_changed= 第三方模组变更，请重新连接服务器
 miaonet_connection_status_kicked= 被服务器踢出。(0)
 miaonet_connection_status_no_token= 请先进行登录
 miaonet_connection_status_no_name= 请先设置名字
 miaonet_connection_status_connect_failed_with_reason= 连接失败。(0)
-miaonet_connection_status_connection_aborted= 连接被强制断开
+miaonet_connection_status_connect_timeout= 连接超时
+miaonet_connection_status_idle_timeout= 长时间未收到服务器数据，连接已断开
+miaonet_connection_status_connection_aborted= 连接被强制关闭
 miaonet_connection_status_ssl_error= 连接 SSL 错误：(0) ((1))
 miaonet_connection_status_revocation_check_failed= 连接建立失败。证书吊销检查失败
 
@@ -167,7 +417,7 @@ miaonet_command_status_need_in_level= 该指令需要在地图内执行
 miaonet_command_status_player_not_found= 未找到玩家 "(0)"
 miaonet_command_status_player_not_in_map= 玩家 "(0)" 不在地图内
 miaonet_command_status_player_is_self= "(0)" 是你自己！
-miaonet_command_status_player_map_missing= 本地不存在玩家 "(0)" 所在的地图 "(1)"
+miaonet_command_status_player_map_missing= 玩家 (0) 所在地图未安装，可输入 /ms 获取 Mod 信息
 miaonet_command_status_no_available_player= 没有在地图内且未持有金草莓的玩家可作为目标
 miaonet_command_status_channel_not_found= 未找到频道 "(0)"
 miaonet_command_help_title= == MiaoNet 指令帮助 ((0)) ==
@@ -200,11 +450,20 @@ miaonet_commands_teleport_s0_name= 玩家名称
 miaonet_commands_teleport_s0_description= 要传送到的玩家。
 miaonet_commands_clear_description= 清除聊天记录。
 miaonet_commands_back_description= 返回到上次传送时所在的位置。
-miaonet_commands_group_photo_mode_description= 切换合影模式。这会降低你的网络更新频率。
+miaonet_commands_group_photo_mode_description= 切换合影模式。这会降低你的网络更新频率，并阻止草莓结算。
 miaonet_commands_interactions_description= 切换玩家交互开关。
 miaonet_commands_locate_description= 查询玩家所在的位置。
 miaonet_commands_locate_s0_name= 玩家名称
 miaonet_commands_locate_s0_description= 要查询的玩家。
+miaonet_commands_here_description= 显示当前视野、房间或地图中的玩家。
+miaonet_commands_here_s0_name= 范围
+miaonet_commands_here_s0_description= 要显示玩家的范围：视野、房间或地图。
+miaonet_commands_here_scope_View= 视野
+miaonet_commands_here_scope_Room= 房间
+miaonet_commands_here_scope_Map= 地图
+miaonet_commands_here_separator= 、
+miaonet_commands_here_header= 当前(0)共有 (1) 位玩家：
+miaonet_commands_here_invalid_scope= 请选择 view、room 或 map。
 miaonet_commands_watch_description= 观看一个玩家。
 miaonet_commands_watch_s0_name= 玩家名称
 miaonet_commands_watch_s0_description= 要观看的玩家。
@@ -212,19 +471,12 @@ miaonet_commands_unwatch_description= 停止观看玩家。
 miaonet_commands_channel_description= 加入或创建一个频道。
 miaonet_commands_channel_s0_name= 频道名称
 miaonet_commands_channel_s0_description= 要加入或创建的频道名称。
-miaonet_commands_chat_description= 设置默认聊天频道类型。
-miaonet_commands_chat_s0_name= 类型
-miaonet_commands_chat_s0_description= 聊天频道类型（全局：global/g，频道：channel/c，地图: map/m）。
-miaonet_commands_global_chat_description= 发送全局聊天消息。
-miaonet_commands_global_chat_s0_name= 文本
-miaonet_commands_global_chat_s0_description= 聊天内容。
-miaonet_commands_channel_chat_description= 发送频道聊天消息。
-miaonet_commands_channel_chat_s0_name= 文本
-miaonet_commands_channel_chat_s0_description= 聊天内容。
-miaonet_commands_map_chat_description= 发送地图聊天消息。
-miaonet_commands_map_chat_s0_name= 文本
-miaonet_commands_map_chat_s0_description= 聊天内容。
+miaonet_commands_channel_invalid_channel_name= 无效的频道名称 "(0)"：频道名称不能包含空白字符或控制字符
+miaonet_commands_chat_description= 设置默认发送的聊天频道。
+miaonet_commands_chat_s0_name= 频道
+miaonet_commands_chat_s0_description= 可发送的聊天频道标识或名称。
 
+miaonet_commands_emote_unavailable= 当前不在地图内或玩家不存在
 miaonet_commands_teleport_notice= 
 	使用传送指令默认会保存你的当前游戏进度并将存档切换至一个临时存档。
 	你可以在选项中找到 "传送指令临时存档" 项更改这个行为。
@@ -236,16 +488,33 @@ miaonet_commands_teleport_failed_nosuchplayer= 对方玩家不存在
 miaonet_commands_teleport_failed_otherdenied= 对方拒绝了传送
 miaonet_commands_teleport_failed_otherdoesnotresponse= 对方无响应
 miaonet_commands_teleport_failed_exceed_limit= 传送频率过高已达上限
+miaonet_commands_teleport_timeout= 传送失败，请求远端超时
+miaonet_commands_teleport_canceled= 传送已取消
+miaonet_commands_request_timeout= 请求超时
+miaonet_commands_request_canceled= 请求已取消
 miaonet_commands_teleport_success= 已传送到 (0)
 miaonet_commands_teleport_success_nosession= 已传送到 (0) 的所在位置
 miaonet_commands_teleport_back_notice= 正在使用临时存档，输入 "/back" 返回你的存档
+miaonet_commands_whisper_failed_no_such_player= 找不到玩家 (0)
+miaonet_commands_whisper_failed_denied= (0) 拒绝了你的私聊
 miaonet_commands_back_no_back= 没有可返回的位置
 miaonet_commands_back_backed= 已返回到之前的位置
 miaonet_commands_group_photo_mode_on= 已切换至合影模式
 miaonet_commands_group_photo_mode_off= 已关闭合影模式
 miaonet_commands_interactions_on= 已开启玩家交互
 miaonet_commands_interactions_off= 已关闭玩家交互
-miaonet_commands_locate_message= 玩家 (0) 位于地图 (1) 中
+miaonet_commands_locate_message= 玩家 (0) 位于地图 (1) (2) 面
+miaonet_commands_locate_message_map_missing= 玩家 (0) 位于本地未安装的地图 (1) (2) 面。可输入 /ms 获取该地图的 Mod 信息
+miaonet_commands_mod_share_description= 向目标玩家请求对方所在地图的 Mod 信息。获取后可返回主界面，在 MiaoNet 的 Mod 选项中安装。
+miaonet_commands_mod_share_no_target= 当前无待查询的缺失地图，请先使用 /locate 或 /tp 指令查询位于未安装地图的玩家
+miaonet_commands_mod_share_queued= 已获取并加入待安装列表。返回主界面后，可在 MiaoNet 的 Mod 选项中点击“Mod 分享”进行安装
+miaonet_commands_mod_share_target_invalid= 目标玩家状态已变更（已离线、离开当前频道或切换地图），请重新查询
+miaonet_commands_mod_share_no_info= 未获取到该地图的 Mod 信息
+miaonet_commands_mod_share_no_response= 目标玩家客户端未响应
+miaonet_mod_share_menu_button= Mod 分享
+miaonet_mod_share_install_list= 将要安装的 Mod：
+miaonet_mod_share_install_list_entry= (0)（(1)）
+
 miaonet_commands_watch_watching= 正在观看玩家 (0)
 miaonet_commands_watch_others_watching= 玩家 (0) 已在观看其他玩家
 miaonet_commands_watch_not_same_map= 当前不在玩家 (0) 所在地图 (1) 中
@@ -258,13 +527,8 @@ miaonet_lb= [
 miaonet_rb= ]
 miaonet_chat_whisper_sent= {+ miaonet_lb}私聊 (0){+ miaonet_rb} (1)
 miaonet_chat_whisper_received= {+ miaonet_lb}私聊{+ miaonet_rb} (0)
-miaonet_chat_map_chat= {+ miaonet_lb}地图聊天{+ miaonet_rb}
-miaonet_chat_channel_chat= {+ miaonet_lb}频道聊天{+ miaonet_rb}
 
-miaonet_initial_chat_tab_name= 全部
-miaonet_chat_channel_name_global= 公屏
-miaonet_chat_channel_name_channel= 频道
-miaonet_chat_channel_name_map= 地图
+miaonet_initial_chat_tab_name= 综合
 
 miaonet_oui_conflict_title= MiaoNet Mod 冲突
 miaonet_oui_conflict_description= 
@@ -273,9 +537,10 @@ miaonet_oui_conflict_description=
 	MiaoNet 版本：v(0)
 	CelesteNet 版本：v(1)
 
-	不幸的是它们之间会发生冲突，
-	你可以在退出游戏后禁用任一 Mod 避免冲突的发生。
-miaonet_oui_conflict_exit_game= 退出游戏
+	它们同时存在的兼容性不被保证，你可以选择：
+miaonet_oui_conflict_exit= 退出游戏
+miaonet_oui_conflict_continue= 继续游戏
+miaonet_oui_conflict_continue_description= 警告：这可能发生非预期的不兼容行为。
 
 miaonet_interactions_off_on_collecting_golden= 玩家交互已因捡起金草莓而关闭。
 miaonet_group_photo_mode_off_on_map_change= 合影模式已因位置变化而关闭。

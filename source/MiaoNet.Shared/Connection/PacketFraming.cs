@@ -8,20 +8,24 @@ public static class PacketFraming
     private static readonly ArrayPool<byte> pool = ArrayPool<byte>.Shared;
 
     public static void WritePacket(
-        Stream stream,
+        ByteArrayBufferWriter output,
+        PacketEnvelope envelope,
         IContextualPacket packet,
         IPacketSerializationContext context
     )
     {
-        ushort packetID = PacketRegistry.GetPacketID(packet);
-        long frameStart = stream.Position;
-        stream.Seek(Connection.PacketHeaderSize, SeekOrigin.Current);
-        long payloadStart = stream.Position;
+        byte packetID = PacketRegistry.GetPacketID(packet);
+        int frameStart = output.WrittenCount;
 
-        RefBinaryWriter writer = new(stream);
+        RefBinaryWriter writer = new(output);
+        writer.Write((ushort)0);
+        writer.Write(packetID);
+        writer.Write((byte)envelope.Flags);
+        envelope.WriteOptional(ref writer);
         packet.Serialize(ref writer, context);
+        writer.Flush();
 
-        long payloadSize = stream.Position - payloadStart;
+        int payloadSize = output.WrittenCount - frameStart - Connection.PacketHeaderSize;
         if (payloadSize > Connection.MaxPayloadSize)
         {
             throw new PacketTooLargeException(
@@ -31,14 +35,29 @@ public static class PacketFraming
             );
         }
 
-        long frameEnd = stream.Position;
-        stream.Position = frameStart;
-        writer.Write((ushort)payloadSize);
-        writer.Write(packetID);
-        stream.Position = frameEnd;
+        Span<byte> frame = output.WrittenSpan[frameStart..];
+        BinaryPrimitives.WriteUInt16LittleEndian(frame, (ushort)payloadSize);
     }
 
-    public static async ValueTask<IContextualPacket?> ReadPacketAsync(
+    public static void WriteSizePrefixed<T>(ByteArrayBufferWriter output, T value)
+        where T : IRefBinarySerializable<T>
+    {
+        int frameStart = output.WrittenCount;
+
+        RefBinaryWriter writer = new(output);
+        writer.Write((ushort)0);
+        value.Serialize(ref writer);
+        writer.Flush();
+
+        int size = output.WrittenCount - frameStart - sizeof(ushort);
+        if (size > Connection.MaxPayloadSize)
+            throw new ArgumentOutOfRangeException(nameof(value));
+
+        Span<byte> frame = output.WrittenSpan[frameStart..];
+        BinaryPrimitives.WriteUInt16LittleEndian(frame, (ushort)size);
+    }
+
+    public static async ValueTask<EnvelopedPacket?> ReadPacketAsync(
         Stream stream,
         IPacketSerializationContext context,
         CancellationToken cancellationToken
@@ -60,7 +79,7 @@ public static class PacketFraming
         }
     }
 
-    internal static async ValueTask<IContextualPacket?> ReadPacketAsync(
+    internal static async ValueTask<EnvelopedPacket?> ReadPacketAsync(
         Stream stream,
         Memory<byte> headerMemory,
         IPacketSerializationContext context,
@@ -85,7 +104,8 @@ public static class PacketFraming
         }
 
         ushort payloadSize = BinaryPrimitives.ReadUInt16LittleEndian(headerMemory.Span);
-        ushort packetID = BinaryPrimitives.ReadUInt16LittleEndian(headerMemory.Span[sizeof(ushort)..]);
+        byte packetID = headerMemory.Span[sizeof(ushort)];
+        byte flags = headerMemory.Span[sizeof(ushort) + sizeof(byte)];
 
         byte[] payloadBuffer = pool.Rent(payloadSize);
         try
@@ -106,8 +126,9 @@ public static class PacketFraming
             try
             {
                 RefBinaryReader reader = new(payloadMemory.Span);
+                PacketEnvelope envelope = PacketEnvelope.ReadOptional(ref reader, (PacketEnvelopeFlags)flags);
                 RefBinaryPacketReadHandler readHandler = PacketRegistry.GetPacketReader(packetID);
-                return readHandler(ref reader, context);
+                return new(envelope, readHandler(ref reader, context));
             }
             catch (Exception exception)
             {

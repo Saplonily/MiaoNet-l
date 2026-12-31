@@ -17,12 +17,10 @@ namespace MiaoNet.Server;
 /// join/leave chat notifications for the other side - only the player
 /// lists are synchronized.
 /// </summary>
-public sealed class MinecraftBridgeService : IDisposable
+internal sealed class MinecraftBridgeService : IDisposable
 {
     public const int ProtocolVersion = 1;
 
-    // Minecraft chat allows up to 256 chars; MiaoNet clients cap their input at 64,
-    // but server-injected messages (like announcements) may be longer
     private const int MaxChatContentLength = 256;
 
     private const int MaxMessageBytes = 16 * 1024;
@@ -36,7 +34,9 @@ public sealed class MinecraftBridgeService : IDisposable
     };
 
     private readonly ILogger<MinecraftBridgeService> logger;
-    private readonly MiaoServerService miaoServerService;
+    private readonly ServerState state;
+    private readonly ServerPacketBroadcaster broadcaster;
+    private readonly ServerActivity activity;
     private readonly AdminChatBuffer adminChatBuffer;
     private readonly MinecraftBridgeOptions options;
     private readonly ConcurrentDictionary<int, MinecraftBridgeSession> sessions = new();
@@ -55,34 +55,36 @@ public sealed class MinecraftBridgeService : IDisposable
     public MinecraftBridgeService(
         ILogger<MinecraftBridgeService> logger,
         IOptions<MinecraftBridgeOptions> options,
-        MiaoServerService miaoServerService,
+        ServerState state,
+        ServerPacketBroadcaster broadcaster,
+        ServerActivity activity,
         AdminChatBuffer adminChatBuffer
     )
     {
         this.logger = logger;
-        this.miaoServerService = miaoServerService;
+        this.state = state;
+        this.broadcaster = broadcaster;
+        this.activity = activity;
         this.adminChatBuffer = adminChatBuffer;
         this.options = options.Value;
 
         if (this.options.Enabled)
         {
             minecraftChannel = GetOrCreateChannel(this.options.ChannelName);
-            miaoServerService.ChatMessageEmitted += OnChatMessageEmitted;
-            miaoServerService.PlayerJoinedOnline += OnPlayerListChanged;
-            miaoServerService.PlayerLeftOnline += OnPlayerListChanged;
+            activity.PublicMessage += OnPublicMessage;
+            activity.OnlinePlayersChanged += OnPlayerListChanged;
         }
     }
 
     public void Dispose()
     {
-        miaoServerService.ChatMessageEmitted -= OnChatMessageEmitted;
-        miaoServerService.PlayerJoinedOnline -= OnPlayerListChanged;
-        miaoServerService.PlayerLeftOnline -= OnPlayerListChanged;
+        activity.PublicMessage -= OnPublicMessage;
+        activity.OnlinePlayersChanged -= OnPlayerListChanged;
     }
 
     private ServerChannel GetOrCreateChannel(string name)
     {
-        ServerState state = miaoServerService.ServerState;
+        using var stateLock = state.StateLock.AcquireWriteLock();
         if (state.TryGetChannelByName(name, out var existing))
         {
             existing.IsPersistent = true;
@@ -140,7 +142,7 @@ public sealed class MinecraftBridgeService : IDisposable
         finally
         {
             sessions.TryRemove(id, out _);
-            await RemoveAllSessionPlayersAsync(session);
+            RemoveAllSessionPlayers(session);
             if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
             {
                 try
@@ -224,14 +226,14 @@ public sealed class MinecraftBridgeService : IDisposable
             {
                 var msg = doc!.RootElement.Deserialize<BridgePlayersMessage>(deserializeOptions);
                 if (msg is not null)
-                    await ApplyPlayersSnapshotAsync(session, msg.Players);
+                    ApplyPlayersSnapshot(session, msg.Players);
                 break;
             }
             case "chat":
             {
                 var msg = doc!.RootElement.Deserialize<BridgeChatInMessage>(deserializeOptions);
                 if (msg is not null)
-                    await ApplyChatAsync(session, msg.Player, msg.Content);
+                    ApplyChat(session, msg.Player, msg.Content);
                 break;
             }
             default:
@@ -266,15 +268,38 @@ public sealed class MinecraftBridgeService : IDisposable
             ? PlayerLocation.Empty
             : new PlayerLocation("Minecraft", AreaMode.Normal, room);
 
-    private ServerPlayer CreateVirtualPlayer(string name, string room)
+    private VirtualPlayer AddPlayer(MinecraftBridgeSession session, string name, string room)
     {
+        // Clients discard empty channels, including when a snapshot replaces every player.
+        if (!Channel.IsPrivate && state.VirtualPlayers.Count == 0)
+            broadcaster.Queue(new PacketChannelCreated(Channel.ID, Channel.Info), state.Players.Values);
+
         PlayerInfo info = new(0, name, "Minecraft", string.Empty, VirtualPlayerColor);
-        ServerPlayer player = miaoServerService.ServerState.CreateNewVirtualPlayer(info, Channel);
-        player.Location = RoomToLocation(room);
+        var player = state.CreateNewVirtualPlayer(info, Channel);
+        session.Players.Add(name, player);
+        state.AddVirtualPlayer(player);
+        int channelID = Channel.IsPrivate ? ChannelInfo.PrivateChannelVirtualID : Channel.ID;
+        broadcaster.Queue(new PacketPlayerJoined(channelID, player.ID, info, []), state.Players.Values);
+        if (room.Length > 0)
+            MovePlayer(player, room);
         return player;
     }
 
-    private async Task ApplyPlayersSnapshotAsync(MinecraftBridgeSession session, List<BridgePlayerEntry> players)
+    private void MovePlayer(VirtualPlayer player, string room)
+    {
+        player.Location = RoomToLocation(room);
+        if (!Channel.IsPrivate)
+            broadcaster.Queue(new PacketPlayerLocationChangedNotification(player.Location, null),
+                state.Players.Values, PacketEnvelope.FromSender(player.ID));
+    }
+
+    private void RemovePlayer(VirtualPlayer player)
+    {
+        state.RemoveVirtualPlayer(player.ID, out _);
+        broadcaster.Queue(new PacketPlayerLeft(player.ID), state.Players.Values);
+    }
+
+    private void ApplyPlayersSnapshot(MinecraftBridgeSession session, List<BridgePlayerEntry> players)
     {
         Dictionary<string, string> incoming = new(StringComparer.Ordinal);
         foreach (var p in players)
@@ -283,73 +308,26 @@ public sealed class MinecraftBridgeService : IDisposable
                 incoming[p.Name.Trim()] = EncodeRoom(p.Dimension?.Trim() ?? string.Empty, p.X, p.Y, p.Z);
         }
 
-        List<ServerPlayer> removed = new();
-        List<ServerPlayer> added = new();
-        List<ServerPlayer> moved = new();
-        bool announceChannel = false;
-        lock (session.SyncRoot)
-        {
-            // clients auto-remove locally-emptied channels; if the bridge channel has no
-            // virtual players right now, long-connected clients may have dropped it and
-            // must re-learn it before any PacketPlayerJoined references it
-            bool channelWasEmpty = !miaoServerService.ServerState.VirtualPlayers.Values.Any(p => p.Channel == Channel);
+        MinecraftPlayerListDiffer.Diff(
+            session.Players.ToDictionary(p => p.Key, p => p.Value.Location.Room, StringComparer.Ordinal),
+            incoming,
+            out var addedNames, out var removedNames, out var movedNames
+        );
 
-            MinecraftPlayerListDiffer.Diff(
-                session.Players.ToDictionary(p => p.Key, p => p.Value.Location.Room, StringComparer.Ordinal),
-                incoming,
-                out var addedNames, out var removedNames, out var movedNames
-            );
-
-            foreach (var name in removedNames)
-            {
-                var player = session.Players[name];
-                session.Players.Remove(name);
-                if (miaoServerService.ServerState.RemoveVirtualPlayer(player.ID, out var p))
-                    removed.Add(p);
-            }
-            foreach (var name in addedNames)
-            {
-                ServerPlayer player = CreateVirtualPlayer(name, incoming[name]);
-                session.Players[name] = player;
-                miaoServerService.ServerState.AddVirtualPlayer(player);
-                added.Add(player);
-            }
-            foreach (var name in movedNames)
-            {
-                ServerPlayer player = session.Players[name];
-                player.Location = RoomToLocation(incoming[name]);
-                moved.Add(player);
-            }
-            announceChannel = added.Count > 0 && channelWasEmpty;
-        }
-
-        // silent list updates only: no join/leave chat notifications are generated
-        if (announceChannel)
+        // Serialize snapshot changes and notifications with real player registration.
+        using var stateLock = state.StateLock.AcquireWriteLock();
+        foreach (var name in removedNames)
         {
-            await MiaoServerService.BroadcastToScopeAsync(
-                new PacketChannelCreated(Channel.ID, Channel.Info),
-                miaoServerService.ServerState
-            );
+            RemovePlayer(session.Players[name]);
+            session.Players.Remove(name);
         }
-        foreach (var player in removed)
-            await MiaoServerService.BroadcastToScopeAsync(new PacketPlayerLeft(player.ID), miaoServerService.ServerState);
-        foreach (var player in added)
-        {
-            await MiaoServerService.BroadcastToScopeAsync(
-                new PacketPlayerJoined(Channel.ID, player.ID, player.Info),
-                miaoServerService.ServerState
-            );
-        }
-        foreach (var player in moved)
-        {
-            await MiaoServerService.BroadcastToScopeAsync(
-                new PacketPlayerLocationChangedNotification(player.ID, player.Location, null),
-                miaoServerService.ServerState
-            );
-        }
+        foreach (var name in addedNames)
+            AddPlayer(session, name, incoming[name]);
+        foreach (var name in movedNames)
+            MovePlayer(session.Players[name], incoming[name]);
     }
 
-    private async Task ApplyChatAsync(MinecraftBridgeSession session, string playerName, string content)
+    private void ApplyChat(MinecraftBridgeSession session, string playerName, string content)
     {
         content = content.Trim();
         if (content.Length == 0)
@@ -357,66 +335,30 @@ public sealed class MinecraftBridgeService : IDisposable
         if (content.Length > MaxChatContentLength)
             content = content[..MaxChatContentLength];
 
-        ServerPlayer player;
-        bool joined = false;
-        bool channelWasEmpty = false;
-        lock (session.SyncRoot)
+        VirtualPlayer player;
+        bool global = options.RelayScope is MinecraftRelayScope.Global;
+        using (state.StateLock.AcquireWriteLock())
         {
-            // a chat may arrive before any players snapshot; auto-add the sender
             if (!session.Players.TryGetValue(playerName, out player!))
-            {
-                channelWasEmpty = !miaoServerService.ServerState.VirtualPlayers.Values.Any(p => p.Channel == Channel);
-                player = CreateVirtualPlayer(playerName, string.Empty);
-                session.Players[playerName] = player;
-                miaoServerService.ServerState.AddVirtualPlayer(player);
-                joined = true;
-            }
-        }
-        if (joined)
-        {
-            // re-announce the channel first if clients may have dropped it (see ApplyPlayersSnapshotAsync)
-            if (channelWasEmpty)
-            {
-                await MiaoServerService.BroadcastToScopeAsync(
-                    new PacketChannelCreated(Channel.ID, Channel.Info),
-                    miaoServerService.ServerState
-                );
-            }
-            await MiaoServerService.BroadcastToScopeAsync(
-                new PacketPlayerJoined(Channel.ID, player.ID, player.Info),
-                miaoServerService.ServerState
+                player = AddPlayer(session, playerName, string.Empty);
+
+            int chatChannelID = global ? ServerChatChannel.PublicID : ServerChatChannel.ChannelID;
+            broadcaster.Queue(
+                new PacketChatMessage(DateTime.UtcNow, ChatMessageType.Channel, chatChannelID, player.ID, content),
+                global ? state.Players.Values : Channel.Players
             );
         }
-
-        bool global = options.RelayScope is MinecraftRelayScope.Global;
-        ChatMessageType type = global ? ChatMessageType.Chat : ChatMessageType.ChannelChat;
-        adminChatBuffer.Record(
-            global ? "global" : "channel",
-            global ? null : Channel.Info.Name,
-            player.Info.Name, player.Info.AuthID, content
-        );
-        await MiaoServerService.BroadcastToScopeAsync(
-            new PacketChatMessage(DateTime.UtcNow, type, player.ID, content),
-            global ? miaoServerService.ServerState : Channel
-        );
-        // let other bridge sessions (and future sinks) see it; the owning session is excluded
-        miaoServerService.RaiseChatMessageEmitted(player, type, content);
+        adminChatBuffer.Record(global ? "global" : "channel", global ? null : Channel.Info.Name,
+            player.Info.Name, player.Info.AuthID, content);
+        RelayChat(player.Info, content, "minecraft", session.ID);
     }
 
-    private async Task RemoveAllSessionPlayersAsync(MinecraftBridgeSession session)
+    private void RemoveAllSessionPlayers(MinecraftBridgeSession session)
     {
-        List<ServerPlayer> removed = new();
-        lock (session.SyncRoot)
-        {
-            foreach (var (_, player) in session.Players)
-            {
-                if (miaoServerService.ServerState.RemoveVirtualPlayer(player.ID, out var p))
-                    removed.Add(p);
-            }
-            session.Players.Clear();
-        }
-        foreach (var player in removed)
-            await MiaoServerService.BroadcastToScopeAsync(new PacketPlayerLeft(player.ID), miaoServerService.ServerState);
+        using var stateLock = state.StateLock.AcquireWriteLock();
+        foreach (var player in session.Players.Values)
+            RemovePlayer(player);
+        session.Players.Clear();
     }
 
     #endregion
@@ -429,21 +371,22 @@ public sealed class MinecraftBridgeService : IDisposable
     private object BuildOnlineMessage()
     {
         // real players only: Minecraft servers don't need their own virtual players echoed back
-        var players = miaoServerService.ServerState.Players.Values
+        using var stateLock = state.StateLock.AcquireReadLock();
+        var players = state.Players.Values
             .Select(c => new
             {
                 id = c.ID,
-                name = c.Player.Info.Name,
-                prefix = c.Player.Info.Prefix,
-                color = ColorToHex(c.Player.Info.Color),
-                location = c.Player.Location.ToString(),
-                channel = c.Player.Channel.Info.Name
+                name = c.Info.Name,
+                prefix = c.Info.Prefix,
+                color = ColorToHex(c.Info.Color),
+                location = c.Location.ToString(),
+                channel = c.Channel.Info.Name
             })
             .ToArray();
         return new { type = "online", players };
     }
 
-    private void OnPlayerListChanged(ServerPlayer player)
+    private void OnPlayerListChanged()
     {
         if (sessions.IsEmpty)
             return;
@@ -452,48 +395,22 @@ public sealed class MinecraftBridgeService : IDisposable
             session.TrySend(msg);
     }
 
-    private void OnChatMessageEmitted(ServerPlayer? source, ChatMessageType type, string content)
+    private void OnPublicMessage(ServerPlayer? source, string content)
+        => RelayChat(source?.Info, content, source is null ? "server" : "global");
+
+    private void RelayChat(PlayerInfo? source, string content, string scope, int? exceptSessionID = null)
     {
         if (sessions.IsEmpty)
             return;
 
-        string scope;
-        int? exceptSessionID = null;
-        if (source is not null && source.ID < 0)
-        {
-            // a Minecraft player's own message: relay to other bridge sessions,
-            // but never echo it back to the session that owns this player
-            exceptSessionID = FindOwnerSessionID(source.ID);
-            scope = "minecraft";
-        }
-        else
-        {
-            switch (type)
-            {
-            case ChatMessageType.Chat:
-                scope = "global";
-                break;
-            case ChatMessageType.Server:
-            case ChatMessageType.ServerChat:
-                scope = "server";
-                break;
-            case ChatMessageType.ChannelChat when source?.Channel == Channel:
-                scope = "channel";
-                break;
-            default:
-                // map chat, private messages and other channels' chat stay inside MiaoNet
-                return;
-            }
-        }
-
         var msg = new
         {
             type = "chat",
-            player = source?.Info.Name ?? "Server",
-            prefix = source?.Info.Prefix ?? string.Empty,
+            player = source?.Name ?? "Server",
+            prefix = source?.Prefix ?? string.Empty,
             // the MiaoNet client renders "[prefix] name" entirely in this color;
             // null for server announcements (rendered as announcements there)
-            color = source is null ? null : ColorToHex(source.Info.Color),
+            color = source is null ? null : ColorToHex(source.Color),
             content,
             scope,
             time = DateTime.UtcNow
@@ -503,22 +420,6 @@ public sealed class MinecraftBridgeService : IDisposable
             if (id != exceptSessionID)
                 session.TrySend(msg);
         }
-    }
-
-    private int? FindOwnerSessionID(int virtualPlayerID)
-    {
-        foreach (var (id, session) in sessions)
-        {
-            lock (session.SyncRoot)
-            {
-                foreach (var (_, player) in session.Players)
-                {
-                    if (player.ID == virtualPlayerID)
-                        return id;
-                }
-            }
-        }
-        return null;
     }
 
     #endregion

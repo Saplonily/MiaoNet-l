@@ -12,8 +12,8 @@ public sealed class EmoteComponent : MiaoNetComponent
     public EmoteComponent(MiaoNetContext context)
         : base(context)
     {
-        context.EmoteReceived += Context_EmoteReceived;
-        context.EmoteTextReceived += Context_EmoteTextReceived;
+        context.PacketProcessor.EmoteReceived += Context_EmoteReceived;
+        context.PacketProcessor.EmoteTextReceived += Context_EmoteTextReceived;
     }
 
     public override void Update()
@@ -28,18 +28,15 @@ public sealed class EmoteComponent : MiaoNetComponent
             return;
 
         var settings = MiaoNetModule.Settings;
-        var emotes = settings.Emotes;
-        var emoteButtons = settings.EmoteButtons;
-        if (emotes.Count == 0 || emoteButtons.Count == 0)
+        if (settings.EmoteEntries.Count == 0)
             return;
 
-        var minCount = Math.Min(emoteButtons.Count, emotes.Count);
-        for (int i = 0; i < minCount; i++)
+        foreach (var entry in settings.EmoteEntries)
         {
-            if (emoteButtons[i].Pressed)
+            if (entry.Button.Pressed)
             {
-                emoteButtons[i].ConsumePress();
-                string content = emotes[i];
+                entry.Button.ConsumePress();
+                string content = entry.Content;
                 if (string.IsNullOrEmpty(content))
                     continue;
                 if (EmoteData.TryParse(content, out EmoteData emoteData))
@@ -104,16 +101,18 @@ public sealed class EmoteComponent : MiaoNetComponent
     {
         if (IsLiveMode)
             return;
-        context.QueuePacket(new PacketSendEmote(emote));
-        AddGhostEmote(self, emote);
+        context.QueuePacket(new PacketEmote(emote));
+        context.Companion.Emote(ClientState.Self, emote);
+        AddGhostEmote(self, emote, isOnSelf: true);
     }
 
     private void SendEmote(Player self, string emoteText)
     {
         if (IsLiveMode)
             return;
-        context.QueuePacket(new PacketSendEmoteText(emoteText));
-        AddGhostEmote(self, emoteText);
+        context.QueuePacket(new PacketEmoteText(emoteText));
+        context.Companion.EmoteText(ClientState.Self, emoteText);
+        AddGhostEmote(self, emoteText, isOnSelf: true);
     }
 
     private void Context_EmoteReceived(OnlinePlayer player, EmoteData emote)
@@ -124,13 +123,13 @@ public sealed class EmoteComponent : MiaoNetComponent
         if (context.MainComponent.TryGetGhostTarget(id, out var entity))
         {
             if (entity.Scene is not null)
-                AddGhostEmote(entity, emote);
+                AddGhostEmote(entity, emote, isOnSelf: false);
         }
         else
         {
             Logger.Warn(
                 LT.MiaoNetEmoteComponent,
-                $"No ghost for player {player.Info} can be attached with emote {emote.Prefix}/{emote.Frames[0]}."
+                $"Received emote {emote.Prefix}/{emote.Frames[0]} from {player.Info}, but there is no ghost to attach it to."
             );
         }
     }
@@ -143,26 +142,26 @@ public sealed class EmoteComponent : MiaoNetComponent
         if (context.MainComponent.TryGetGhostTarget(id, out var entity))
         {
             if (entity.Scene is not null)
-                AddGhostEmote(entity, text);
+                AddGhostEmote(entity, text, isOnSelf: false);
         }
         else
         {
             Logger.Warn(
                 LT.MiaoNetEmoteComponent,
-                $"No ghost for player {player.Info} can be attached with emote text \"{text}\"."
+                $"Received emote text \"{text}\" from {player.Info}, but there is no ghost to attach it to."
             );
         }
     }
 
-    private static void AddGhostEmote(Entity target, EmoteData emote)
+    private static void AddGhostEmote(Entity target, EmoteData emote, bool isOnSelf)
     {
-        GhostEmote ghostEmote = new(target, new BakedEmoteData(emote));
+        GhostEmote ghostEmote = new(target, new BakedEmoteData(emote), isOnSelf);
         target.Scene.Add(ghostEmote);
     }
 
-    private static void AddGhostEmote(Entity target, string text)
+    private static void AddGhostEmote(Entity target, string text, bool isOnSelf)
     {
-        GhostEmote ghostEmote = new(target, text);
+        GhostEmote ghostEmote = new(target, text, isOnSelf);
         target.Scene.Add(ghostEmote);
     }
 }

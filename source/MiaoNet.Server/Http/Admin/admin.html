@@ -499,10 +499,8 @@
             font-size: 13px;
         }
 
-            .setting-row input[type="checkbox"] {
-                width: 16px;
-                height: 16px;
-                accent-color: #00e5ff;
+            .setting-row input {
+                width: 80px;
             }
 
         .setting-note {
@@ -926,10 +924,13 @@
         </div>
         <section class="panel sec-settings">
             <h2 class="sec-title">服务器设置</h2>
-            <div class="setting-row">
-                <input id="batching-enabled" type="checkbox">
-                <label for="batching-enabled">启用时间窗口发包 Batching</label>
-            </div>
+            <form class="setting-row" id="tickrate-form">
+                <label for="tickrate">玩家发帧频率（TickRate）</label>
+                <input id="tickrate" type="number" min="1" max="60" step="1" required>
+                <span>Hz</span>
+                <button class="act" type="submit" id="tickrate-apply">应用</button>
+            </form>
+            <div class="setting-note">1–60 Hz，立即应用于在线和新加入的玩家。重启后恢复配置值。</div>
         </section>
         <section class="panel sec-players">
             <h2 class="sec-title">在线玩家</h2>
@@ -1013,25 +1014,26 @@
             return apiJson(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
         }
 
-        const batchingEnabled = $("#batching-enabled");
+        const tickRateInput = $("#tickrate"), tickRateApply = $("#tickrate-apply");
         async function refreshSettings() {
             try {
                 const data = await apiJson("/admin/api/settings");
-                batchingEnabled.checked = data.batchingEnabled === true;
+                tickRateInput.value = data.tickRate;
                 pollOk("settings", "服务器设置");
             } catch (e) { pollFail("settings", "服务器设置"); }
         }
-        batchingEnabled.addEventListener("change", async () => {
-            batchingEnabled.disabled = true;
+        $("#tickrate-form").addEventListener("submit", async event => {
+            event.preventDefault();
+            tickRateInput.disabled = tickRateApply.disabled = true;
             try {
-                const enabled = batchingEnabled.checked;
-                const data = await postJson("/admin/api/settings/batching", { enabled });
+                const data = await postJson("/admin/api/settings/tickrate", { tickRate: tickRateInput.valueAsNumber });
                 if (!data.ok) throw new Error(data.error || "更新失败");
-                toast(enabled ? "已启用发包 batching，新连接生效" : "已关闭发包 batching，新连接生效", true);
+                tickRateInput.value = data.tickRate;
+                toast(`玩家发帧频率已调整为 ${data.tickRate} Hz`, true);
             } catch (e) {
-                batchingEnabled.checked = !batchingEnabled.checked;
                 toast(e.message || "设置更新失败", false);
-            } finally { batchingEnabled.disabled = false; }
+                await refreshSettings();
+            } finally { tickRateInput.disabled = tickRateApply.disabled = false; }
         });
         refreshSettings();
 

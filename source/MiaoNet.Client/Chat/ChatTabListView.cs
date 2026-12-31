@@ -1,0 +1,88 @@
+namespace Celeste.Mod.MiaoNet;
+
+internal sealed class ChatTabListView
+{
+    private readonly ChatMessageManager messages;
+
+    public string InitialTabTitle { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Tab index currently focused by the tab-bar cursor (-1 for Global, 0..N-1 for channels),
+    /// or null when focus is in the input box.
+    /// </summary>
+    public int? FocusedTabIndex { get; set; }
+
+    public ChatTabListView(ChatMessageManager messages)
+    {
+        this.messages = messages;
+    }
+
+    public void Render(ChatUILayout layout)
+    {
+        const float Margin = ChatUILayout.Margin;
+        const float Padding = ChatUILayout.Padding;
+
+        float scale = layout.Scale;
+        float lineHeight = layout.LineHeight;
+        Vector2 baseLoc = new Vector2(Margin, layout.TabsBottom);
+        float curX = baseLoc.X;
+
+        var channels = messages.Channels;
+        float checkboxSize = MathF.Max(8f, MathF.Floor(lineHeight * 0.52f));
+        float checkboxGap = MathF.Max(4f, MathF.Floor(lineHeight * 0.22f));
+
+        for (int i = -1; i < channels.Count; i++)
+        {
+            bool isChannelTab = i >= 0;
+            string title = isChannelTab ? channels[i].DisplayName : InitialTabTitle;
+            bool enabledInGlobal = !isChannelTab || messages.IsChannelEnabledInGlobal(channels[i].ID);
+
+            float textWidth = MiaoNetFont.Measure(title).X * scale;
+            float checkboxArea = isChannelTab ? checkboxSize + checkboxGap : 0f;
+            float tabWidth = checkboxArea + textWidth + 2f * Padding;
+            bool isActive = i == messages.ActiveTabIndex;
+            bool isFocused = FocusedTabIndex == i;
+
+            float tabX = MathF.Floor(curX);
+            float tabY = MathF.Floor(baseLoc.Y - lineHeight);
+            float tabW = MathF.Floor(tabWidth);
+
+            float bgAlpha = isActive ? 0.55f : (isFocused ? 0.35f : 0.15f);
+            MiaoNetBlur.DrawBackgroundRect(tabX, tabY, tabW, lineHeight, Color.Black * bgAlpha);
+
+            if (isFocused)
+            {
+                Draw.HollowRect(tabX, tabY, tabW, lineHeight, Color.Gold);
+                Draw.Rect(tabX, tabY - 2f, tabW, 2f, Color.Gold);
+            }
+
+            float contentX = curX + Padding;
+            float textAlpha = isActive || isFocused ? 1f : (enabledInGlobal ? 0.65f : 0.35f);
+
+            if (isChannelTab)
+            {
+                float boxX = MathF.Floor(contentX);
+                float boxY = MathF.Floor(tabY + (lineHeight - checkboxSize) * 0.5f);
+                Color boxColor = (isFocused ? Color.Gold : Color.White) * (enabledInGlobal ? textAlpha : 0.45f);
+                Draw.HollowRect(boxX, boxY, checkboxSize, checkboxSize, boxColor);
+                if (enabledInGlobal)
+                {
+                    float inset = MathF.Max(2f, MathF.Floor(checkboxSize * 0.25f));
+                    float fillSize = MathF.Max(1f, checkboxSize - inset * 2f);
+                    Draw.Rect(boxX + inset, boxY + inset, fillSize, fillSize, boxColor);
+                }
+                contentX += checkboxArea;
+            }
+
+            MiaoNetFont.Draw(
+                title,
+                new Vector2(contentX, baseLoc.Y),
+                Vector2.UnitY,
+                Vector2.One * scale,
+                Color.White * textAlpha
+            );
+
+            curX += tabWidth + 2f;
+        }
+    }
+}

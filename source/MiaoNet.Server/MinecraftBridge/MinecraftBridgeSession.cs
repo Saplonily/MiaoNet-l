@@ -1,6 +1,5 @@
 using System.Net.WebSockets;
 using System.Text.Json;
-using MiaoNet.Shared;
 
 namespace MiaoNet.Server;
 
@@ -8,7 +7,7 @@ namespace MiaoNet.Server;
 /// One connected Minecraft (Paper) bridge endpoint.
 /// Owns the socket send side and the set of virtual players it reported.
 /// </summary>
-public sealed class MinecraftBridgeSession
+internal sealed class MinecraftBridgeSession
 {
     private static readonly JsonSerializerOptions serializerOptions = new();
 
@@ -21,11 +20,8 @@ public sealed class MinecraftBridgeSession
 
     public string? ServerName { get; set; }
 
-    /// <summary>Guards <see cref="Players"/>.</summary>
-    public object SyncRoot { get; } = new();
-
     /// <summary>Minecraft player name -> virtual player.</summary>
-    public Dictionary<string, ServerPlayer> Players { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, VirtualPlayer> Players { get; } = new(StringComparer.Ordinal);
 
     public MinecraftBridgeSession(int id, WebSocket socket, string remote)
     {

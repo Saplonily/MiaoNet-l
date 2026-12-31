@@ -1,6 +1,5 @@
 using MiaoNet.Server;
 using MiaoNet.Shared;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MiaoNet.UnitTest;
 
@@ -10,7 +9,7 @@ public sealed class MinecraftBridgeTests
     [TestMethod]
     public void VirtualPlayerIDsAreNegativeAndUnique()
     {
-        ServerState state = new();
+        using ServerState state = new();
         ServerChannel channel = state.CreateNewChannel(new ChannelInfo("Minecraft"));
         state.AddChannel(channel);
 
@@ -25,7 +24,7 @@ public sealed class MinecraftBridgeTests
     [TestMethod]
     public void AddAndRemoveVirtualPlayer()
     {
-        ServerState state = new();
+        using ServerState state = new();
         ServerChannel channel = state.CreateNewChannel(new ChannelInfo("Minecraft"));
         state.AddChannel(channel);
 
@@ -42,13 +41,13 @@ public sealed class MinecraftBridgeTests
     [TestMethod]
     public void PersistentChannelSurvivesBecomingEmpty()
     {
-        ServerState state = new();
+        using ServerState state = new();
         ServerChannel channel = state.CreateNewChannel(new ChannelInfo("Minecraft"));
         channel.IsPersistent = true;
         state.AddChannel(channel);
 
         // join and leave with a real (fake) connection: the channel must stay
-        var connection = CreateConnection(state);
+        var connection = ServerTestSession.CreatePlayer(state.MainChannel, state.AllocatePlayerID());
         state.AddPlayer(connection);
         state.PlayerChannelMove(connection, state.Channels[ChannelInfo.MainChannelID], channel);
         state.PlayerChannelMove(connection, channel, state.Channels[ChannelInfo.MainChannelID]);
@@ -60,11 +59,11 @@ public sealed class MinecraftBridgeTests
     [TestMethod]
     public void NonPersistentChannelIsRemovedWhenEmpty()
     {
-        ServerState state = new();
+        using ServerState state = new();
         ServerChannel channel = state.CreateNewChannel(new ChannelInfo("temp"));
         state.AddChannel(channel);
 
-        var connection = CreateConnection(state);
+        var connection = ServerTestSession.CreatePlayer(state.MainChannel, state.AllocatePlayerID());
         state.AddPlayer(connection);
         state.PlayerChannelMove(connection, state.Channels[ChannelInfo.MainChannelID], channel);
         state.PlayerChannelMove(connection, channel, state.Channels[ChannelInfo.MainChannelID]);
@@ -106,25 +105,5 @@ public sealed class MinecraftBridgeTests
         Assert.HasCount(0, added);
         Assert.HasCount(0, removed);
         Assert.HasCount(0, moved);
-    }
-
-    private static MiaoClientConnection CreateConnection(ServerState state)
-    {
-        ServerPlayer player = state.CreateNewPlayer(new PlayerInfo(1, "test", string.Empty, string.Empty, Color.White));
-        return new MiaoClientConnection(
-            new FakeNetworkConnection(),
-            player,
-            NullLogger<MiaoClientConnection>.Instance,
-            null!,
-            new MiaoMetricsService()
-        );
-    }
-
-    private sealed class FakeNetworkConnection : INetworkConnection
-    {
-        public string RemoteAddress => "test";
-        public Stream Stream { get; } = new MemoryStream();
-        public void Shutdown() { }
-        public void Dispose() => Stream.Dispose();
     }
 }

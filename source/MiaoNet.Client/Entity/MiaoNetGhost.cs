@@ -22,6 +22,16 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
                 if (ghost.dead)
                     return;
 
+                if (ghost.inFreezeFrames)
+                {
+                    if (ghost.needsFreezeFrameHairSync && !ghost.inFreezeFramesUpdatePending)
+                    {
+                        AfterUpdate();
+                        ghost.needsFreezeFrameHairSync = false;
+                    }
+                    return;
+                }
+
                 if (ghost.OnlinePlayer.IsPaused)
                 {
                     bool simulateMotion = SimulateMotion;
@@ -47,6 +57,8 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
     private readonly GhostNameTag nameTag;
     private bool followersActive = true;
     private readonly List<GhostFollower> followers;
+    private readonly Dictionary<int, GhostDetachedHoldable> detached = new();
+    private DetachedHoldableInfo[] previousDetached = [];
 
     private Vector2 lastPosition;
 
@@ -57,16 +69,21 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
     private int lastDashedDashes;
     private bool dashing;
     private float lastDashDirection;
+    private bool needsFreezeFrameHairSync;
+    private Vector2 pendingDashBurstPosition;
+    private bool pendingDashBurst;
     private float flashTimer;
     private bool respawning;
     private float deadEase;
     private bool dead;
+    private bool inFreezeFrames;
+    private bool inFreezeFramesUpdatePending;
     private bool starFlying;
     private bool ducking;
     private bool tired;
     private bool flash;
     // TODO sync hitbox size?
-    private readonly Hitbox normalHitbox = new Hitbox(8f, 16f, -4f, -16f);
+    private readonly Hitbox normalHitbox = new Hitbox(8f, 11f, -4f, -11f);
     private readonly Hitbox duckHitbox = new Hitbox(8f, 6f, -4f, -6f);
     private Hitbox hitbox;
     private readonly Holdable selfHoldable;
@@ -132,6 +149,7 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
         Position = initialState.Position;
         windDirection = initialState.WindDirection;
         OnFollowerInitials(initialState.FollowerInfos);
+        UpdateDetachedHoldables(initialState.DetachedHoldables);
         UpdateWind(initialState.WindDirection);
 
         PlayerStateFlags stateFlags = initialState.StateFlags;
@@ -159,7 +177,6 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
         pDashColorBaseA = (pDashA.Color, pDashA.Color2);
         pDashColorBaseB = (pDashB.Color, pDashB.Color2);
 
-        OnUpdatePaused(player.IsPaused);
         OnUpdateWatching(player.GlobalFlags.HasFlag(PlayerGlobalFlags.Watching));
 
         selfHoldable = new(1f / 5f)
@@ -175,6 +192,7 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
             }
         };
         Add(selfHoldable);
+        OnUpdatePaused(player.IsPaused);
 
         var playerCollider = new PlayerCollider(OnPlayer);
         Add(playerCollider);
@@ -204,9 +222,17 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
                 Scene.Add(e);
         }
 
+        if (inFreezeFrames)
+        {
+            if (!inFreezeFramesUpdatePending)
+                return;
+        }
 
         if (OnlinePlayer.IsPaused)
             return;
+
+        if (inFreezeFrames)
+            inFreezeFramesUpdatePending = false;
 
         base.Update();
 
@@ -395,6 +421,13 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
     {
         Level level = SceneAs<Level>();
 
+        if (pendingDashBurst && !inFreezeFrames)
+        {
+            float alpha = MiaoNetModule.Settings.PlayerOpacityValue;
+            level.Displacement.AddBurst(pendingDashBurstPosition, 0.4f, 8f, 64f, 0.5f * alpha, Ease.QuadOut);
+            pendingDashBurst = false;
+        }
+
         if (dashesChanged)
         {
             this.dashes = dashes;
@@ -417,16 +450,10 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
             {
                 if (!level.Paused)
                 {
-                    float alpha = MiaoNetModule.Settings.PlayerOpacityValue;
-                    level.Displacement.AddBurst(Center, 0.4f, 8f, 64f, 0.5f * alpha, Ease.QuadOut);
+                    pendingDashBurstPosition = Center;
+                    pendingDashBurst = true;
                 }
-                AddTrail(this.dashes);
             }
-        }
-        else if (pDashing && !dashing)
-        {
-            if (level is not null)
-                AddTrail(lastDashedDashes);
         }
     }
 
@@ -449,7 +476,7 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
         {
             Logger.Error(
                 LT.MiaoNet,
-                $"Received {deltas.Length} follower deltas but there's only {followers.Count} followers."
+                $"Received {deltas.Length} follower deltas but there are only {followers.Count} followers."
             );
             // let it crash
         }
@@ -458,7 +485,17 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
             FollowerInfoDelta delta = deltas[i];
             var gf = followers[i];
             gf.UpdateSprite(delta.AnimationID, delta.AnimationFrame);
-            gf.Position = Position + delta.Offset;
+            gf.FrameOffset = delta.Offset;
+            gf.Position = Position + gf.FrameOffset;
+        }
+    }
+
+    internal void InterpolateFollowers(InterpolatedFrame frame)
+    {
+        for (int i = 0; i < followers.Count; i++)
+        {
+            var follower = followers[i];
+            follower.Position = Position + frame.GetFollowerOffset(i, follower.FrameOffset);
         }
     }
 
@@ -469,14 +506,14 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
         followers.Clear();
     }
 
-    private void AddTrail(int dashes)
+    public void AddDashTrail(Vector2 position, Vector2 scale, Color color)
     {
         float alpha = MiaoNetModule.Settings.PlayerOpacityValue;
         var snap = TrailManager.Add(
-            Position,
+            position,
             playerSprite, playerHair,
-            Vector2.One, GraphicsInfo.GetHairInfo(dashes).Color * alpha,
-            Depth + 1, useRawDeltaTime: true
+            scale, color * alpha,
+            Depth + 1, 1f, false, false
         );
         snap?.Tag |= Tag;
     }
@@ -485,7 +522,7 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
     {
         dead = true;
         selfHoldable.Holder?.Drop();
-        Collidable = false;
+        UpdateCollidable();
         UpdateVisible();
         if (Scene is Level level)
         {
@@ -591,6 +628,40 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
         playerHair.Facing = facing = facingLeft ? Facings.Left : Facings.Right;
     }
 
+    internal void UpdateDetachedHoldables(DetachedHoldableInfo[] items)
+    {
+        // Both snapshots are ordered by release ID, so removals need only a single pass.
+        int index = 0;
+        foreach (var previous in previousDetached)
+        {
+            while (index < items.Length && items[index].ID < previous.ID)
+                index++;
+            if (index < items.Length && items[index].ID == previous.ID && items[index].Type == previous.Type)
+                continue;
+            Scene?.CompletelyRemove(detached[previous.ID]);
+            detached.Remove(previous.ID);
+        }
+        foreach (var item in items)
+        {
+            if (!detached.TryGetValue(item.ID, out var entity))
+            {
+                detached.Add(item.ID, entity = new(this, item));
+                Scene?.Add(entity);
+            }
+            entity.Apply(item);
+        }
+        previousDetached = items;
+    }
+
+    internal void InterpolateDetachedHoldables(InterpolatedFrame frame)
+    {
+        foreach (var item in frame.DetachedHoldables)
+        {
+            if (detached.TryGetValue(item.ID, out var entity) && item.Type == entity.Type)
+                entity.Position = frame.GetDetachedPosition(entity.FramePosition, item.Position);
+        }
+    }
+
     public void UpdateNoHoldable()
     {
         if (lastHoladableType == HoldableType.None)
@@ -634,6 +705,22 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
         windDirection = wind;
     }
 
+    public void UpdateInFreezeFrames(bool inFreezeFrames)
+    {
+        if (inFreezeFrames && !this.inFreezeFrames)
+        {
+            inFreezeFramesUpdatePending = true;
+            needsFreezeFrameHairSync = true;
+        }
+        else if (!inFreezeFrames)
+        {
+            inFreezeFramesUpdatePending = false;
+            needsFreezeFrameHairSync = false;
+        }
+
+        this.inFreezeFrames = inFreezeFrames;
+    }
+
     [MemberNotNull(nameof(hitbox))]
     public void UpdateDucking(bool ducking)
     {
@@ -654,6 +741,16 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
 
     public void OnUpdatePaused(bool paused)
     {
+        if (paused)
+        {
+            selfHoldable.Holder?.Drop();
+            selfHoldable.RemoveSelf();
+        }
+        else if (selfHoldable.Entity is null)
+        {
+            Add(selfHoldable);
+        }
+
         if (paused)
         {
             if (idleHover is null)
@@ -694,13 +791,16 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
 
     private void UpdateCollidable()
     {
-        Collidable = Interactions && MiaoNetModule.Settings.PlayerInteractions && !OnlinePlayer.IsPaused;
+        // Changing OldInteractionBehavior does not trigger this callback, so it does not take effect immediately.
+        Collidable = !dead && Interactions && MiaoNetModule.Settings.PlayerInteractions
+            && (!OnlinePlayer.IsPaused || MiaoNetModule.Settings.OldInteractionBehavior);
     }
 
     private void PrepareHoldableSprite(HoldableType type)
     {
-        if (lastHoladableType != HoldableType.None)
+        if (lastHoladableType == type)
             return;
+        UpdateNoHoldable();
         if (type == HoldableType.Theo)
         {
             holdableSprite ??= GFX.SpriteBank.Create("theo_crystal");
@@ -744,6 +844,8 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
     {
         base.Added(scene);
         scene.Add(nameTag);
+        foreach (var entity in detached.Values)
+            scene.Add(entity);
         if (idleHover is not null)
             scene.Add(idleHover);
         if (followersActive)
@@ -761,6 +863,10 @@ public sealed class MiaoNetGhost : MiaoNetGhostEntity
         scene.Remove(nameTag);
         idleHover?.RemoveSelf();
         CleanUpFollowers();
+        foreach (var entity in detached.Values)
+            scene.CompletelyRemove(entity);
+        detached.Clear();
+        previousDetached = [];
         base.Removed(scene);
     }
 

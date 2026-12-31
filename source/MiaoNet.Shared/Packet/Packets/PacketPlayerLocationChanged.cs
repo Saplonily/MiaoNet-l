@@ -7,35 +7,39 @@ public sealed class PacketPlayerLocationChanged : IContextualPacket<PacketPlayer
 
     public PlayerState? InitialState { get; }
 
-    public PacketPlayerLocationChanged(PlayerLocation location, PlayerState? initialState)
+    public int MapEpoch { get; }
+
+    public PacketPlayerLocationChanged(int mapEpoch, PlayerLocation location, PlayerState? initialState)
     {
+        MapEpoch = mapEpoch;
         Location = location;
         InitialState = initialState;
     }
 
     public void Serialize(ref RefBinaryWriter writer, IPacketSerializationContext context)
     {
+        writer.Write7BitEncodedInt(MapEpoch);
         writer.Write(Location);
         writer.WriteNullable(InitialState, context.PooledStringManager);
     }
 
     public static PacketPlayerLocationChanged Deserialize(ref RefBinaryReader reader, IPacketSerializationContext context)
         => new PacketPlayerLocationChanged(
+            reader.Read7BitEncodedInt(),
             reader.Read<PlayerLocation>(),
             reader.ReadNullable<PlayerState, PooledStringManager>(context.PooledStringManager)
         );
 }
 
 // server to client
-public sealed class PacketPlayerLocationChangedNotification : PacketPlayerNotification,
-    IContextualPacket<PacketPlayerLocationChangedNotification>
+public sealed class PacketPlayerLocationChangedNotification
+    : IContextualPacket<PacketPlayerLocationChangedNotification>
 {
     public PlayerLocation Location { get; }
 
-    public PlayerState? InitialState { get; set; }
+    public PlayerState? InitialState { get; }
 
-    public PacketPlayerLocationChangedNotification(int playerID, PlayerLocation location, PlayerState? initialState)
-        : base(playerID)
+    public PacketPlayerLocationChangedNotification(PlayerLocation location, PlayerState? initialState)
     {
         Location = location;
         InitialState = initialState;
@@ -43,7 +47,6 @@ public sealed class PacketPlayerLocationChangedNotification : PacketPlayerNotifi
 
     public void Serialize(ref RefBinaryWriter writer, IPacketSerializationContext context)
     {
-        writer.Write(PlayerID);
         writer.Write(Location);
         writer.WriteNullable(InitialState, context.PooledStringManager);
     }
@@ -52,13 +55,10 @@ public sealed class PacketPlayerLocationChangedNotification : PacketPlayerNotifi
         ref RefBinaryReader reader,
         IPacketSerializationContext context
     )
-    {
-        int playerID = reader.ReadInt32();
-        PlayerLocation location = reader.Read<PlayerLocation>();
-        PlayerState? initialState = reader.ReadNullable<PlayerState, PooledStringManager>(context.PooledStringManager);
-
-        return new(playerID, location, initialState);
-    }
+        => new(
+            reader.Read<PlayerLocation>(),
+            reader.ReadNullable<PlayerState, PooledStringManager>(context.PooledStringManager)
+        );
 }
 
 // server to client
@@ -67,14 +67,23 @@ public sealed class PacketPlayerLocationChangedResponse : IContextualPacket<Pack
     /// <summary>In-map players' state snapshots (ghost data).</summary>
     public IReadOnlyCollection<PlayerMovedInitialDataWithID> Players { get; }
 
-    public PacketPlayerLocationChangedResponse(IReadOnlyCollection<PlayerMovedInitialDataWithID> players)
+    public int MapEpoch { get; }
+
+    public PacketPlayerLocationChangedResponse(int mapEpoch, IReadOnlyCollection<PlayerMovedInitialDataWithID> players)
     {
+        MapEpoch = mapEpoch;
         Players = players;
     }
 
     public void Serialize(ref RefBinaryWriter writer, IPacketSerializationContext context)
-        => writer.Write(Players, context.PooledStringManager);
+    {
+        writer.Write7BitEncodedInt(MapEpoch);
+        writer.Write(Players, context.PooledStringManager);
+    }
 
     public static PacketPlayerLocationChangedResponse Deserialize(ref RefBinaryReader reader, IPacketSerializationContext context)
-        => new(reader.ReadArray<PlayerMovedInitialDataWithID, PooledStringManager>(context.PooledStringManager));
+        => new(
+            reader.Read7BitEncodedInt(),
+            reader.ReadArray<PlayerMovedInitialDataWithID, PooledStringManager>(context.PooledStringManager)
+        );
 }

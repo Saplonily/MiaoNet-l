@@ -1,14 +1,19 @@
+using MiaoNet.ClientShared;
 using MiaoNet.Shared;
 
 namespace Celeste.Mod.MiaoNet;
 
-public sealed class OnlinePlayer
+public sealed class OnlinePlayer : IModPlayer
 {
     public int ID { get; }
 
     public OnlineChannel Channel { get; set; }
 
     public PlayerInfo Info { get; set; }
+
+    internal string? AvatarPath { get; set; }
+
+    internal string? AvatarPortraitPath { get; set; }
 
     public PlayerLocation Location { get; set; }
 

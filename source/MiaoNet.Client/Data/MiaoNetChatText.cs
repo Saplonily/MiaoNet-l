@@ -1,4 +1,5 @@
-using Celeste.Mod.ChatInputBox;
+using System.Collections.Immutable;
+using System.Globalization;
 
 namespace Celeste.Mod.MiaoNet;
 
@@ -20,4 +21,22 @@ public static class MiaoNetChatText
 
     public static ChatText CreateCommandError(string text)
         => new ChatText([new(ColorCommandError, text)]);
+
+    internal static ChatText CreateHereResult(HereCommandScope.Type scope, IReadOnlyList<OnlinePlayer> players, bool showAvatar)
+    {
+        string scopeName = Dialog.Get($"miaonet_commands_here_scope_{scope}");
+        string header = PFormat.Format(CultureInfo.CurrentCulture, Dialog.Get("miaonet_commands_here_header"), scopeName, players.Count);
+        var message = ImmutableArray.CreateBuilder<ChatTextSegment>();
+        message.Add(new ChatTextSegment(ColorCommand, players.Count > 0 ? header + " " : header));
+
+        var separator = new ChatTextSegment(ColorCommand, Dialog.Get("miaonet_commands_here_separator"));
+        for (int i = 0; i < players.Count; i++)
+        {
+            if (i > 0)
+                message.Add(separator);
+            message.Add(players[i].GetPlayerName(showAvatar).AsSegment());
+        }
+
+        return new ChatText(message.ToImmutable());
+    }
 }

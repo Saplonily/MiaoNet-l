@@ -1,7 +1,7 @@
-using System.Collections.Immutable;
-using Celeste.Mod.ChatInputBox;
+﻿using System.Collections.Immutable;
+using Celeste.Mod.MiaoNet;
 
-namespace ChatInputBox.UnitTest;
+namespace MiaoNet.UnitTest;
 
 // don't read these to study something, these were written by ai
 
@@ -57,6 +57,18 @@ public sealed class ChatTextParsingTest
         AssertSegment(result[0], ChatTextStyle.None, TestCommonColors[1], "Red");
         AssertSegment(result[1], ChatTextStyle.Underscore, TestCommonColors[1], "Underline");
         AssertSegment(result[2], ChatTextStyle.None, DefaultColor, "BackToDefault");
+    }
+
+    [TestMethod]
+    public void Parse_CustomDefaultStyle_AppliesAndResetsOutlineStyle()
+    {
+        var result = ChatText.Parse(@"\oNoOutline\oOutlined\uUnderlined\rReset", DefaultColor, ChatTextStyle.Outline);
+
+        Assert.HasCount(4, result);
+        AssertSegment(result[0], ChatTextStyle.None, DefaultColor, "NoOutline");
+        AssertSegment(result[1], ChatTextStyle.Outline, DefaultColor, "Outlined");
+        AssertSegment(result[2], ChatTextStyle.Outline | ChatTextStyle.Underscore, DefaultColor, "Underlined");
+        AssertSegment(result[3], ChatTextStyle.Outline, DefaultColor, "Reset");
     }
 
     [TestMethod]

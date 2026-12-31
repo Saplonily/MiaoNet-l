@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Net;
 using Celeste.Mod.UI;
 using MiaoNet.Shared;
@@ -16,6 +15,32 @@ public static class MenuMiaoNetOptions
         menu.Add(item);
     }
 
+#if USE_CELEMIAO_AUTH
+    private const string LoginUrl =
+        "https://bbs.celemiao.com/oauth/authorize?" +
+        "client_id=bN8BOz8IjLk981LFLckBq3XzA6fsDC0d" +
+        "&response_type=code" +
+        "&redirect_uri=http://localhost:21472/auth" +
+        "&scope=celeste.read";
+
+    /// <summary>
+    /// Starts the local redirect listener and opens the browser
+    /// on the MiaoNet forum authorization page.
+    /// </summary>
+    public static void StartLogin()
+    {
+        ClientRC.Start();
+        int ret = SDL2.SDL.SDL_OpenURL(LoginUrl);
+        if (ret != 0)
+        {
+            TextInput.SetClipboardText(LoginUrl);
+            var context = MiaoNetModule.Instance.MiaoNetContext;
+            string msg = Dialog.Get("miaonet_options_login_open_failed");
+            context.StatusComponent.ShowStatusMessage(msg);
+        }
+    }
+#endif
+
     public static void BuildMenu(TextMenu menu, bool inGame)
     {
         MiaoNetModuleSettings settings = MiaoNetModule.Settings;
@@ -27,17 +52,33 @@ public static class MenuMiaoNetOptions
 
         // -- MiaoNet --
 
+        var context = MiaoNetModule.Instance.MiaoNetContext;
         item = new TextMenu.OnOff(
             Dialog.Get("miaonet_options_connected"),
-            MiaoNetModule.Instance.MiaoNetContext.HasConnection
+            context.IsConnecting || context.IsConnected
         ).Change(v =>
         {
-            var context = MiaoNetModule.Instance.MiaoNetContext;
             if (v)
                 context.Connect();
             else
                 context.Disconnect();
         });
+        // The previous connection is still being released; nothing can be started yet.
+        item.Disabled = context.IsDisconnecting;
+        // Connection state can change while the menu is open (failure, kick, reconnect);
+        // keep the toggle in sync without firing the change handler.
+        var connectionToggle = (TextMenu.OnOff)item;
+        item.OnUpdate = () =>
+        {
+            int targetIndex = context.IsConnecting || context.IsConnected ? 1 : 0;
+            if (connectionToggle.Index != targetIndex)
+            {
+                connectionToggle.PreviousIndex = connectionToggle.Index;
+                connectionToggle.Index = targetIndex;
+            }
+
+            connectionToggle.Disabled = context.IsDisconnecting;
+        };
         menu.Add(item);
 
         #region Login State
@@ -48,17 +89,7 @@ public static class MenuMiaoNetOptions
 #if USE_CELEMIAO_AUTH
         item = new TextMenu.Button(Dialog.Get("miaonet_options_login"))
         {
-            OnPressed = () =>
-            {
-                ClientRC.Start();
-
-                string url = "https://bbs.celemiao.com/oauth/authorize?" +
-                    "client_id=bN8BOz8IjLk981LFLckBq3XzA6fsDC0d" +
-                    "&response_type=code" +
-                    "&redirect_uri=http://localhost:21472/auth" +
-                    "&scope=celeste.read";
-                SDL2.SDL.SDL_OpenURL(url);
-            }
+            OnPressed = StartLogin
         };
         menu.Add(item);
         item.AddDescription(menu, Dialog.Clean("miaonet_options_login_tip"));
@@ -76,9 +107,75 @@ public static class MenuMiaoNetOptions
         AddAuthPropButton(menu, inGame, Dialog.Get("miaonet_options_custom_auth_prefix"),
             () => settings.Prefix, v => settings.Prefix = v
         );
-        AddAuthPropButton(menu, inGame, Dialog.Get("miaonet_options_custom_auth_avatar_url"),
-            () => settings.AvatarUrl, v => settings.AvatarUrl = v
+
+        static string WithTruncation(string value)
+        {
+            const int TruncationLength = 24;
+            if (value.Length > TruncationLength)
+                value = $"{value.AsSpan()[..TruncationLength]}...";
+            return value;
+        }
+
+        var useExternalAvatar = new TextMenu.OnOff(
+            Dialog.Get("miaonet_options_use_external_avatar"), settings.UseExternalAvatar
+        ).Change(v => settings.UseExternalAvatar = v);
+        item = useExternalAvatar;
+        menu.Add(useExternalAvatar);
+
+        var avatarUrlButton = new TextMenu.Button(
+            $"{Dialog.Get("miaonet_options_custom_auth_avatar_url")} {WithTruncation(settings.AvatarUrl ?? string.Empty)}"
+        )
+        {
+            Visible = settings.UseExternalAvatar
+        };
+        if (!inGame)
+        {
+            avatarUrlButton.OnPressed = () =>
+            {
+                Audio.Play(SFX.ui_main_savefile_rename_start);
+                menu.SceneAs<Overworld>()
+                    .Goto<OuiModOptionString>()
+                    .Init<OuiModOptions>(settings.AvatarUrl, v =>
+                    {
+                        v = v.Trim();
+                        settings.AvatarUrl = v;
+                        avatarUrlButton.Label = $"{Dialog.Get("miaonet_options_custom_auth_avatar_url")} {WithTruncation(v)}";
+                    }, 36, 2);
+            };
+        }
+        menu.Add(avatarUrlButton);
+        avatarUrlButton.AddDescription(menu, Dialog.Get(inGame
+            ? "miaonet_options_custom_auth_tip_in_game"
+            : "miaonet_options_custom_auth_tip"));
+
+        var avatarPortraitSelector = new AvatarPortraitSelector(
+            settings.AvatarPortrait, v => settings.AvatarPortrait = v
         );
+        TextMenu.Option<string> avatarCharacter = avatarPortraitSelector.CharacterSlider(
+            Dialog.Get("miaonet_options_avatar_character")
+        );
+        TextMenu.Option<string> avatarExpression = avatarPortraitSelector.ExpressionSlider(
+            Dialog.Get("miaonet_options_avatar_animation")
+        );
+        TextMenu.Option<string> avatarFrame = avatarPortraitSelector.FrameSlider(
+            Dialog.Get("miaonet_options_avatar_frame")
+        );
+        TextMenu.Item avatarPreview = avatarPortraitSelector.Preview();
+        foreach (TextMenu.Item avatarItem in new TextMenu.Item[]
+                 { avatarCharacter, avatarExpression, avatarFrame, avatarPreview })
+        {
+            avatarItem.Visible = !settings.UseExternalAvatar;
+            menu.Add(avatarItem);
+        }
+
+        useExternalAvatar.OnValueChange += _ =>
+        {
+            avatarUrlButton.Visible = settings.UseExternalAvatar;
+            foreach (TextMenu.Item avatarItem in new TextMenu.Item[]
+                     { avatarCharacter, avatarExpression, avatarFrame, avatarPreview })
+                avatarItem.Visible = !settings.UseExternalAvatar;
+            menu.RecalculateSize();
+        };
 
         static void AddAuthPropButton(TextMenu menu, bool inGame, string label, Func<string?> getter, Action<string> setter)
         {
@@ -104,14 +201,6 @@ public static class MenuMiaoNetOptions
                 button.AddDescription(menu, Dialog.Get("miaonet_options_custom_auth_tip_in_game"));
             else
                 button.AddDescription(menu, Dialog.Get("miaonet_options_custom_auth_tip"));
-
-            static string WithTruncation(string value)
-            {
-                const int TruncationLength = 24;
-                if (value.Length > TruncationLength)
-                    value = $"{value.AsSpan()[..TruncationLength]}...";
-                return value;
-            }
         }
 #endif
 
@@ -148,6 +237,14 @@ public static class MenuMiaoNetOptions
         menu.Add(item);
         item.AddDescription(menu, Dialog.Clean("miaonet_options_show_avatar_tip"));
 
+        item = new EnumSlider<AvatarShape>(
+            Dialog.Get("miaonet_options_avatar_shape"),
+            shape => Dialog.Get($"miaonet_options_avatar_shape_{shape}"),
+            settings.AvatarShape
+        ).Change(shape => settings.AvatarShape = shape);
+        menu.Add(item);
+        item.AddDescription(menu, Dialog.Clean("miaonet_options_avatar_shape_tip"));
+
         item = new TextMenu.OnOff(
             Dialog.Get("miaonet_options_show_own_name"), settings.ShowOwnName
         ).Change(v => settings.ShowOwnName = v);
@@ -160,11 +257,16 @@ public static class MenuMiaoNetOptions
 
         #region UI
 
-        var uiSubMenu = new TextMenuExt.SubMenu(Dialog.Get("miaonet_options_ui"), false);
+        var uiSubMenu = new UIOptionsMenu(settings);
 
         item = new TextMenuExt.IntSlider(
             Dialog.Get("miaonet_options_player_list_ui_scale"), 1, 20, settings.PlayerListUIScale
         ).Change(v => settings.PlayerListUIScale = v);
+        uiSubMenu.Add(item);
+
+        item = new TextMenuExt.IntSlider(
+            Dialog.Get("miaonet_options_player_list_background_opacity"), 0, 10, settings.PlayerListBackgroundOpacity
+        ).Change(v => settings.PlayerListBackgroundOpacity = v);
         uiSubMenu.Add(item);
 
         item = new TextMenuExt.IntSlider(
@@ -173,14 +275,21 @@ public static class MenuMiaoNetOptions
         uiSubMenu.Add(item);
 
         item = new TextMenuExt.IntSlider(
-            Dialog.Get("miaonet_options_chat_message_padding"), 0, 8, settings.ChatUIScale    
+            Dialog.Get("miaonet_options_chat_message_padding"), 0, 8, settings.ChatMessagePadding
         ).Change(v => settings.ChatMessagePadding = v);
         uiSubMenu.Add(item);
-        
+
         item = new TextMenuExt.IntSlider(
             Dialog.Get("miaonet_options_chat_background_opacity"), 0, 10, settings.ChatBackgroundOpacity
         ).Change(v => settings.ChatBackgroundOpacity = v);
         uiSubMenu.Add(item);
+
+        item = new TextMenu.OnOff(
+            Dialog.Get("miaonet_options_blurred_background"),
+            settings.BlurredBackground
+        ).Change(v => settings.BlurredBackground = v);
+        uiSubMenu.Add(item);
+        item.AddDescription(uiSubMenu, menu, Dialog.Clean("miaonet_options_blurred_background_tip"));
 
         item = new TextMenuExt.IntSlider(
             Dialog.Get("miaonet_options_chat_text_opacity"), 0, 10, settings.ChatTextOpacity
@@ -192,15 +301,15 @@ public static class MenuMiaoNetOptions
         ).Change(v => settings.ChatDisplayDuration = v);
         uiSubMenu.Add(item);
 
-        item = new TextMenuExt.IntSlider(
-            Dialog.Get("miaonet_options_idle_chat_height"), 1, 10, settings.IdleChatHeight
-        ).Change(v => settings.IdleChatHeight = v);
-        uiSubMenu.Add(item);
-
-        item = new TextMenuExt.IntSlider(
-            Dialog.Get("miaonet_options_active_chat_height"), 1, 10, settings.ActiveChatHeight
-        ).Change(v => settings.ActiveChatHeight = v);
-        uiSubMenu.Add(item);
+        uiSubMenu.Add(new ChatSizeSlider(
+            Dialog.Get("miaonet_options_chat_width"), settings.ChatWidth, ChatGuide.Width
+        ).Change(v => settings.ChatWidth = v));
+        uiSubMenu.Add(new ChatSizeSlider(
+            Dialog.Get("miaonet_options_idle_chat_height"), (int)(settings.IdleChatHeight * 2), ChatGuide.IdleHeight
+        ).Change(v => settings.IdleChatHeight = v / 2f));
+        uiSubMenu.Add(new ChatSizeSlider(
+            Dialog.Get("miaonet_options_active_chat_height"), (int)(settings.ActiveChatHeight * 2), ChatGuide.ActiveHeight
+        ).Change(v => settings.ActiveChatHeight = v / 2f));
 
         // folding details follow the master switch
         var foldWindow = new TextMenuExt.IntSlider(
@@ -237,7 +346,7 @@ public static class MenuMiaoNetOptions
         menu.Add(item);
 
         item = new TextMenuExt.IntSlider(
-            Dialog.Get("miaonet_options_self_name_opactiy"), 1, 10, settings.SelfNameOpacity
+            Dialog.Get("miaonet_options_self_name_opacity"), 1, 10, settings.SelfNameOpacity
         ).Change(v => settings.SelfNameOpacity = v);
         menu.Add(item);
 
@@ -252,15 +361,18 @@ public static class MenuMiaoNetOptions
         menu.Add(item);
 
         {
-            TextMenuExt.IntSlider minPlayerOpacitySlider;
-            minPlayerOpacitySlider = new TextMenuExt.IntSlider(
+            var minPlayerOpacitySlider = new TextMenuExt.IntSlider(
                 Dialog.Get("miaonet_options_min_player_opacity_multiplier"), 0, 9, settings.MinPlayerOpacityMultiplier
             ).Change(v => settings.MinPlayerOpacityMultiplier = v);
-            minPlayerOpacitySlider.Visible = settings.DistanceBasedOpacity;
+            minPlayerOpacitySlider.Disabled = !settings.DistanceBasedOpacity;
 
             item = new TextMenu.OnOff(
                 Dialog.Get("miaonet_options_distance_based_opacity"), settings.DistanceBasedOpacity
-            ).Change(v => settings.DistanceBasedOpacity = minPlayerOpacitySlider.Visible = v);
+            ).Change(v =>
+            {
+                settings.DistanceBasedOpacity = v;
+                minPlayerOpacitySlider.Disabled = !v;
+            });
             menu.Add(item);
             menu.Add(minPlayerOpacitySlider);
         }
@@ -318,14 +430,25 @@ public static class MenuMiaoNetOptions
         ).Change(v => settings.PlayerInteractions = v);
         menu.Add(item);
 
-        // if not using celemiao auth then this is meaningless
-#if USE_CELEMIAO_AUTH || DEBUG
         item = new TextMenu.OnOff(
-            Dialog.Get("miaonet_options_live_mode"), settings.LiveMode
-        ).Change(v => settings.LiveMode = v);
+            Dialog.Get("miaonet_options_old_interaction_behavior"), settings.OldInteractionBehavior
+        ).Change(v => settings.OldInteractionBehavior = v);
+        menu.Add(item);
+        item.AddDescription(menu, Dialog.Clean("miaonet_options_old_interaction_behavior_tip"));
+
+        var openWeb = new TextMenu.Button(Dialog.Get("miaonet_options_open_web")).Pressed(context.Companion.Open);
+        openWeb.Disabled = settings.LiveModeSetting == LiveModeOption.Off;
+        item = new EnumSlider<LiveModeOption>(
+            Dialog.Get("miaonet_options_live_mode"),
+            mode => Dialog.Get($"miaonet_options_live_mode_{mode}"), settings.LiveModeSetting
+        ).Change(mode =>
+        {
+            settings.LiveModeSetting = mode;
+            openWeb.Disabled = mode == LiveModeOption.Off;
+        });
         menu.Add(item);
         item.AddDescription(menu, Dialog.Clean("miaonet_options_live_mode_tip"));
-#endif
+        menu.Add(openWeb);
 
         item = new TextMenu.OnOff(
             Dialog.Get("miaonet_options_fireworks"), settings.Fireworks
@@ -333,15 +456,12 @@ public static class MenuMiaoNetOptions
         menu.Add(item);
         item.AddDescription(menu, Dialog.Clean("miaonet_options_fireworks_tip"));
 
-        item = new TextMenu.Button(
-            Dialog.Get("miaonet_options_open_emotes_file")
-        ).Pressed(MiaoNetModule.Instance.OpenEmotesFile);
-        menu.Add(item);
-        item.AddDescription(menu, Dialog.Clean("miaonet_options_open_emotes_file_tip"));
+        menu.Add(new TextMenu.OnOff(
+            Dialog.Get("miaonet_options_emote_editor_mouse"), settings.UseMouseInEmoteEditor
+        ).Change(v => settings.UseMouseInEmoteEditor = v));
 
-        item = new TextMenu.Button(
-            Dialog.Get("miaonet_options_reload_emote_settings")
-        ).Pressed(MiaoNetModule.Instance.LoadEmotes);
+        item = new TextMenu.Button(Dialog.Get("miaonet_options_emote_editor"))
+            .Pressed(() => OpenEmoteEditor(menu));
         menu.Add(item);
 
         #endregion
@@ -393,7 +513,55 @@ public static class MenuMiaoNetOptions
 
         #endregion
 
+        if (!inGame)
+        {
+            item = new TextMenu.Button(Dialog.Get("miaonet_options_open_oobe")).Pressed(() =>
+            {
+                menu.SceneAs<Overworld>().Goto<OuiMiaoNetOobe>();
+            });
+            menu.Add(item);
+        }
+
         AddKeyBindingsSection(menu, inGame);
+    }
+
+    internal static void OpenEmoteEditor(TextMenu returnMenu)
+    {
+        var scene = returnMenu.Scene;
+        bool returnMenuWasVisible = returnMenu.Visible;
+        float returnMenuX = returnMenu.X;
+        returnMenu.Focused = false;
+
+        void ReturnToMenu()
+        {
+            Audio.Play(SFX.ui_main_button_back);
+            returnMenu.Visible = returnMenuWasVisible;
+            TweenMenuX(
+                returnMenu,
+                returnMenuX - Engine.Width,
+                returnMenuX,
+                () => returnMenu.Focused = true
+            );
+        }
+
+        var editorMenu = new MiaoNetEmoteEditorMenu(ReturnToMenu);
+        scene.Add(editorMenu);
+        editorMenu.FlyIn();
+        TweenMenuX(
+            returnMenu,
+            returnMenuX,
+            returnMenuX - Engine.Width,
+            () => returnMenu.Visible = false
+        );
+    }
+
+    private static void TweenMenuX(TextMenu menu, float fromX, float toX, Action onComplete)
+    {
+        menu.X = fromX;
+        Tween.Set(menu, Tween.TweenMode.Oneshot, 0.25f, Ease.QuadInOut, t =>
+        {
+            menu.X = MathHelper.Lerp(fromX, toX, t.Eased);
+        }).OnComplete = _ => onComplete();
     }
 
     public static void AddKeyBindingsSection(TextMenu menu, bool _)
@@ -432,6 +600,66 @@ public static class MenuMiaoNetOptions
                 Engine.Scene.Entities.UpdateLists();
             };
         }));
+    }
+
+    private enum ChatGuide { Width, IdleHeight, ActiveHeight }
+
+    private sealed class ChatSizeSlider : TextMenu.Slider
+    {
+        public ChatGuide Guide { get; }
+
+        public ChatSizeSlider(string label, int value, ChatGuide guide)
+            : base(label, static v => $"{v * 5}%", guide == ChatGuide.Width ? 2 : 1, 20, value)
+        {
+            Guide = guide;
+        }
+    }
+
+    private sealed class UIOptionsMenu : TextMenuExt.SubMenu
+    {
+        private readonly ChatUIConfig config;
+        private float verticalAlpha;
+        private float horizontalAlpha;
+        private float width;
+        private float top;
+
+        public UIOptionsMenu(MiaoNetModuleSettings settings)
+            : base(Dialog.Get("miaonet_options_ui"), false)
+        {
+            config = new ChatUIConfig(settings);
+        }
+
+        public override void Update()
+        {
+            base.Update();
+            ChatGuide? guide = Focused && Current is ChatSizeSlider slider ? slider.Guide : null;
+            bool showHeight = guide is ChatGuide.IdleHeight or ChatGuide.ActiveHeight;
+            float dt = Engine.RawDeltaTime;
+            float blend = 1f - MathF.Exp(-24f * dt);
+            if (guide is not null)
+            {
+                width = verticalAlpha == 0f && horizontalAlpha == 0f
+                    ? config.MessageWidth : MathHelper.Lerp(width, config.MessageWidth, blend);
+                if (showHeight)
+                {
+                    float target = config.GetLayout(guide == ChatGuide.ActiveHeight).MessageTop;
+                    top = horizontalAlpha == 0f ? target : MathHelper.Lerp(top, target, blend);
+                }
+            }
+            verticalAlpha = Calc.Approach(verticalAlpha, guide == ChatGuide.Width ? 1f : 0f, dt * 8f);
+            horizontalAlpha = Calc.Approach(horizontalAlpha, showHeight ? 1f : 0f, dt * 8f);
+        }
+
+        public override void Render(Vector2 position, bool highlighted)
+        {
+            const float margin = ChatUILayout.Margin;
+            var color = Container.HighlightColor * (Container.Alpha * 0.65f);
+            if (verticalAlpha > 0f)
+                Draw.Rect(margin + width - 1f, margin, 2f, Engine.Height - 2 * margin, color * Ease.SineInOut(verticalAlpha));
+            if (horizontalAlpha > 0f)
+                Draw.Rect(margin, top - 1f, width, 2f, color * Ease.SineInOut(horizontalAlpha));
+            base.Render(position, highlighted);
+        }
     }
 
     private sealed class SyncModeSlider : TextMenu.Option<SyncMode>
@@ -492,20 +720,11 @@ public static class MenuMiaoNetOptions
 
             AddMapForceLabel(Dialog.Get("miaonet_options_button_chat"), settings.ChatButton.Binding);
             AddMapForceLabel(Dialog.Get("miaonet_options_button_chat_command"), settings.ChatCommandButton.Binding);
+            AddMapForceLabel(Dialog.Get("miaonet_options_button_chat_tab_focus"), settings.ChatTabFocusButton.Binding);
             AddMapForceLabel(Dialog.Get("miaonet_options_button_player_list"), settings.PlayerListButton.Binding);
             AddMapForceLabel(Dialog.Get("miaonet_options_button_create_fireworks"), settings.CreateFireworksButton.Binding);
             AddMapForceLabel(Dialog.Get("miaonet_options_button_player_list_scroll_up"), settings.PlayerListScrollUp.Binding);
             AddMapForceLabel(Dialog.Get("miaonet_options_button_player_list_scroll_down"), settings.PlayerListScrollDown.Binding);
-
-            while (settings.EmoteButtons.Count < settings.Emotes.Count)
-                settings.EmoteButtons.Add(new());
-
-            Add(new SubHeader(Dialog.Get("miaonet_options_button_emotes")));
-            for (int i = 0; i < settings.Emotes.Count; i++)
-                AddMapForceLabel(
-                    PFormat.Format(CultureInfo.CurrentCulture, Dialog.Get("miaonet_options_button_emote_i"), i + 1),
-                    settings.EmoteButtons[i].Binding
-                );
 
             Add(new SubHeader(string.Empty));
             Add(new Button(Dialog.Clean("KEY_CONFIG_RESET"))
@@ -568,6 +787,7 @@ public static class MenuMiaoNetOptions
 
             AddMapForceLabel(Dialog.Get("miaonet_options_button_chat"), settings.ChatButton.Binding);
             AddMapForceLabel(Dialog.Get("miaonet_options_button_chat_command"), settings.ChatCommandButton.Binding);
+            AddMapForceLabel(Dialog.Get("miaonet_options_button_chat_tab_focus"), settings.ChatTabFocusButton.Binding);
             AddMapForceLabel(Dialog.Get("miaonet_options_button_player_list"), settings.PlayerListButton.Binding);
             AddMapForceLabel(Dialog.Get("miaonet_options_button_create_fireworks"), settings.CreateFireworksButton.Binding);
             AddMapForceLabel(Dialog.Get("miaonet_options_button_player_list_scroll_up"), settings.PlayerListScrollUp.Binding);

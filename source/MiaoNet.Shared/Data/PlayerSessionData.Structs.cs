@@ -14,7 +14,7 @@ public sealed partial class PlayerSessionData
             Value = value;
         }
 
-#if MIAO_CLIENT
+#if MIAO_MOD_CLIENT
         public static implicit operator EntityID(StringIntPair pair)
             => new(pair.Key, pair.Value);
 
@@ -31,12 +31,12 @@ public sealed partial class PlayerSessionData
         public void Serialize(ref RefBinaryWriter writer)
         {
             writer.Write(Key);
-            writer.Write(Value);
+            writer.Write7BitEncodedInt(Value);
         }
 
         public static StringIntPair Deserialize(ref RefBinaryReader reader)
         {
-            return new(reader.ReadString(), reader.ReadInt32());
+            return new(reader.ReadString(), reader.Read7BitEncodedInt());
         }
     }
 
@@ -58,7 +58,7 @@ public sealed partial class PlayerSessionData
             NoRefills = noRefills;
         }
 
-#if MIAO_CLIENT
+#if MIAO_MOD_CLIENT
         public static implicit operator Celeste.PlayerInventory(PlayerInventory inv)
             => new(inv.Dashes, inv.DreamDash, inv.Backpack, inv.NoRefills);
 
@@ -68,13 +68,13 @@ public sealed partial class PlayerSessionData
 
         public void Serialize(ref RefBinaryWriter writer)
         {
-            writer.Write(Dashes);
+            writer.Write7BitEncodedInt(Dashes);
             writer.Write(DreamDash);
             writer.Write(Backpack);
             writer.Write(NoRefills);
         }
 
         public static PlayerInventory Deserialize(ref RefBinaryReader reader)
-            => new(reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean(), reader.ReadBoolean());
+            => new(reader.Read7BitEncodedInt(), reader.ReadBoolean(), reader.ReadBoolean(), reader.ReadBoolean());
     }
 }

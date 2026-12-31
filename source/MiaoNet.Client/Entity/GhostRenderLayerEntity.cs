@@ -17,7 +17,8 @@ public sealed class GhostRenderLayerEntity : MiaoNetEntity
     {
         Level level = SceneAs<Level>();
 
-        if (level.Tracker.GetEntities<MiaoNetGhostEntity>().Count == 0)
+        var ghosts = level.Tracker.GetEntities<MiaoNetGhostEntity>();
+        if (ghosts.Count == 0)
             return;
 
         var gd = Engine.Instance.GraphicsDevice;
@@ -30,10 +31,13 @@ public sealed class GhostRenderLayerEntity : MiaoNetEntity
         gd.Clear(Color.Transparent);
 
         GameplayRenderer.Begin();
-        foreach (MiaoNetGhostEntity entity in level.Tracker.GetEntities<MiaoNetGhostEntity>().Cast<MiaoNetGhostEntity>())
+        // Sorting Tracker's shared list assumes no other consumer relies on registration order.
+        // Avoiding a sort per pass would require tracking additions, removals and depth changes across both layers.
+        ghosts.Sort(EntityList.CompareDepth);
+        foreach (MiaoNetGhostEntity ghost in ghosts)
         {
-            if ((isHigh ? entity.Depth <= Depth : entity.Depth >= Depth) && entity.Visible)
-                entity.GhostRender();
+            if (!ghost.IsSelf && ghost.Visible && (isHigh ? ghost.Depth <= Depth : ghost.Depth >= Depth))
+                ghost.GhostRender();
         }
         GameplayRenderer.End();
 
@@ -57,10 +61,10 @@ public sealed class GhostRenderLayerEntity : MiaoNetEntity
         gd.SetRenderTarget(GameplayBuffers.Gameplay);
         Draw.SpriteBatch.Begin(
             SpriteSortMode.Deferred,
-            BlendState.AlphaBlend, 
+            BlendState.AlphaBlend,
             SamplerState.PointClamp,
-            DepthStencilState.None, 
-            RasterizerState.CullNone, 
+            DepthStencilState.None,
+            RasterizerState.CullNone,
             effect,
             level.Camera.Matrix
         );

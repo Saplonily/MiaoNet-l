@@ -1,13 +1,19 @@
 @hostname=localhost
 @port=21474
 @host={{hostname}}:{{port}}
-# MiaoServer:ApiToken 配置的值
+# MiaoServer:Http:ApiToken 配置的值
 @apiToken=changeme
 
 ###
 
 # status
 GET http://{{host}}/status
+
+###
+
+# set player frame rate (Hz)
+PUT http://{{host}}/tickrate?rate=10
+X-Api-Token: {{apiToken}}
 
 ###
 

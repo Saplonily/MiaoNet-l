@@ -1,13 +1,10 @@
-using System.Buffers;
-using System.Text;
-using Celeste.Mod.ChatInputBox;
 using MiaoNet.Shared;
 
 namespace Celeste.Mod.MiaoNet;
 
-public sealed class ChatCompletionProvider : ICompletionProvider
+internal sealed class ChatCompletionProvider
 {
-    private const StringComparison sc = StringComparison.CurrentCultureIgnoreCase;
+    private const StringComparison sc = StringComparison.OrdinalIgnoreCase;
 
     private readonly MiaoNetContext context;
     private readonly CommandParser parser;
@@ -20,7 +17,8 @@ public sealed class ChatCompletionProvider : ICompletionProvider
 
     public IEnumerable<Completion>? GetCompletions(string input)
     {
-        if (context.ClientState is null)
+        ClientState? state = context.ClientState;
+        if (state is null)
             return null;
 
         string emojiApplied = Emoji.Apply(input);
@@ -31,46 +29,29 @@ public sealed class ChatCompletionProvider : ICompletionProvider
         if (completions is not null)
             return completions;
 
-        completions = GetMentionCompletions(emojiApplied);
+        completions = GetMentionCompletions(state, input);
         if (completions is not null)
             return completions;
 
-        completions = GetCommandCompletions(emojiApplied);
+        completions = GetCommandCompletions(state, emojiApplied);
         if (completions is not null)
             return completions;
 
         return null;
     }
 
-    private IEnumerable<Completion>? GetMentionCompletions(string input)
+    private IEnumerable<Completion>? GetMentionCompletions(ClientState state, string input)
     {
-        int atIndex = FindLastMentionAtIndex(input);
+        int atIndex = ChatFreeTextScanner.FindTrailingMentionStart(input);
         if (atIndex == -1)
             return null;
 
         string partial = input[(atIndex + 1)..];
-        for (int i = 0; i < partial.Length; i++)
-        {
-            if (char.IsWhiteSpace(partial[i]))
-                return null;
-        }
-
         int remove = partial.Length;
-        var state = context.ClientState!;
         return from p in state.AllPlayers
                let name = p.Info.Name
                where name.Contains(partial, sc)
                select new Completion(name, name, remove);
-
-        static int FindLastMentionAtIndex(string input)
-        {
-            for (int i = input.Length - 1; i >= 0; i--)
-            {
-                if (input[i] == '@' && (i == 0 || char.IsWhiteSpace(input[i - 1])))
-                    return i;
-            }
-            return -1;
-        }
     }
 
     private static IEnumerable<Completion>? GetEmojiCompletions(string input)
@@ -87,10 +68,10 @@ public sealed class ChatCompletionProvider : ICompletionProvider
         return from e in Emoji.Registered
                where !e.StartsWith('\0')
                where e.Contains(afterColon, StringComparison.OrdinalIgnoreCase)
-               select new Completion(e, $"{(char)(Emoji.Get(e) + Emoji.Start)} {e}", remove);
+               select new Completion(e, $"{(char)(Emoji.Get(e) + Emoji.Start)} {e}", remove, ':', shouldCloseMenu: true);
     }
 
-    private IEnumerable<Completion>? GetCommandCompletions(string input)
+    private IEnumerable<Completion>? GetCommandCompletions(ClientState state, string input)
     {
         if (!input.StartsWith('/'))
             return null;
@@ -99,8 +80,6 @@ public sealed class ChatCompletionProvider : ICompletionProvider
         bool endsWithSpace = input.EndsWith(' ');
         CommandParser.ParseResult result = parser.Parse(input, out string commandName, out MiaoNetCommand? matchedCommand, out var segments);
 
-        // everest forced InvariantCulture, so the followings are actually equivalent to InvariantCultureIgnoreCase
-        // we'll keep using CurrentCultureIgnoreCase to keep semantics
         if (!endsWithSpace && segments is null or { Count: 0 })
             return GetCommandNameCompletions(parser, commandName);
 
@@ -115,7 +94,6 @@ public sealed class ChatCompletionProvider : ICompletionProvider
                 var segType = matchedCommand.Segments[ind];
                 string part = ind >= segments.Count ? string.Empty : segments[ind];
                 int remove = part.Length;
-                var state = context.ClientState!;
                 switch (segType)
                 {
                 case CommandSegmentType.Player:
@@ -123,7 +101,8 @@ public sealed class ChatCompletionProvider : ICompletionProvider
                 case CommandSegmentType.PlayerSameChannel:
                     return GetPlayerNameCompletions(state.SelfChannel.Players, part);
                 case CommandSegmentType.PlayerSameMap:
-                    return GetPlayerNameCompletions(state.SelfChannel.Players.Where(p => p.ShouldSyncFrom(state.Self)), part);
+                    return GetPlayerNameCompletions(state.SelfChannel.Players.Where(p =>
+                        PlayerSyncPolicy.ShouldSyncFrom(sameChannel: true, state.Self.Location, p.Location)), part);
                 case CommandSegmentType.Channel:
                     return from pair in state.Channels
                            let c = pair.Value
@@ -134,9 +113,14 @@ public sealed class ChatCompletionProvider : ICompletionProvider
                 case CommandSegmentType.CommandName:
                     return GetCommandNameCompletions(parser, part);
                 case CommandSegmentType.ChatChannelType:
-                    return from n in ChatChannelMatcher.Names
-                           where n.Contains(part, sc)
-                           select new Completion(n, n, remove);
+                    return from c in state.ChatChannels
+                           where c.CanSend
+                           where c.Key.Contains(part, sc) || c.DisplayName.Contains(part, sc)
+                           select new Completion(c.Key, $"{c.Key} ({c.DisplayName})", remove);
+                case CommandSegmentType.HereScope:
+                    return from scope in HereCommandScope.Values
+                           where scope.Contains(part, sc)
+                           select new Completion(scope, scope, remove);
                 }
             }
         }

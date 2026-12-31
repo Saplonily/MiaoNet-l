@@ -29,7 +29,7 @@ public sealed class AdminMetricsSampler : BackgroundService
         double AllocBytesPerSecond
     );
 
-    private readonly IMiaoServerService miaoServerService;
+    private readonly IServerAdministration administration;
     private readonly MiaoMetricsService miaoMetricsService;
     private readonly AdminChatBuffer adminChatBuffer;
     private readonly ILogger<AdminMetricsSampler> logger;
@@ -45,13 +45,13 @@ public sealed class AdminMetricsSampler : BackgroundService
     private long previousAllocatedBytes;
 
     public AdminMetricsSampler(
-        IMiaoServerService miaoServerService,
+        IServerAdministration administration,
         MiaoMetricsService miaoMetricsService,
         AdminChatBuffer adminChatBuffer,
         ILogger<AdminMetricsSampler> logger
     )
     {
-        this.miaoServerService = miaoServerService;
+        this.administration = administration;
         this.miaoMetricsService = miaoMetricsService;
         this.adminChatBuffer = adminChatBuffer;
         this.logger = logger;
@@ -79,8 +79,8 @@ public sealed class AdminMetricsSampler : BackgroundService
 
                 Sample sample = new(
                     DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                    miaoServerService.Players.Count,
-                    miaoServerService.Channels.Count,
+                    administration.OnlinePlayersCount,
+                    administration.ChannelsCount,
                     (current.TcpUploadByPackets - previous.TcpUploadByPackets) / seconds,
                     (current.TcpDownloadByPackets - previous.TcpDownloadByPackets) / seconds,
                     (current.TcpUploadByBytes - previous.TcpUploadByBytes) / seconds,
@@ -154,8 +154,8 @@ public sealed class AdminMetricsSampler : BackgroundService
                 ? samples[(head - 1 + samples.Length) % samples.Length]
                 : new Sample(
                     DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                    miaoServerService.Players.Count,
-                    miaoServerService.Channels.Count,
+                    administration.OnlinePlayersCount,
+                    administration.ChannelsCount,
                     0, 0, 0, 0, 0,
                     miaoMetricsService.Get().SessionsCount,
                     adminChatBuffer.TotalCount,

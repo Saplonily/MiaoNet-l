@@ -29,7 +29,9 @@ internal static class GradientNameRenderer
             return false;
 
         scale *= baseSize / font.Size;
-        Vector2 start = position - font.Measure(name.FullText) * justify * scale;
+        Vector2 start = position;
+        if (justify != Vector2.Zero)
+            start -= font.Measure(name.FullText) * justify * scale;
         Color tint = Color.White * alpha;
         Color edge = Color.Black * (alpha * alpha * alpha);
         if (name.Avatar.Length != 0)

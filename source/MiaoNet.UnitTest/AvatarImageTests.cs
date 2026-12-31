@@ -1,5 +1,6 @@
 // 使用独立的 GD/libwebp 样本与首帧测试检查头像解码。
 using Celeste.Mod.MiaoNet;
+using MiaoNet.ClientShared;
 using OneImage;
 
 namespace MiaoNet.UnitTest;
@@ -57,9 +58,13 @@ public sealed class AvatarImageTests
     public void RejectsInvalidAndOversizedFiles()
     {
         Assert.ThrowsExactly<InvalidDataException>(() => AvatarImage.ToPng("<html>error</html>"u8.ToArray()));
-        Assert.ThrowsExactly<InvalidDataException>(() => AvatarImage.ToPng(new byte[AvatarImage.MaxBytes + 1]));
-        using MemoryStream input = new();
-        Image.FromPixels<Rgba32>(new Rgba32[4097], 4097, 1).Save(input, PngFormat.Instance);
-        Assert.ThrowsExactly<InvalidDataException>(() => AvatarImage.ToPng(input.ToArray()));
+        Assert.ThrowsExactly<InvalidDataException>(() => AvatarImage.ToPng(new byte[AvatarDownloadPolicy.MaxDownloadBytes + 1]));
+        const int width = AvatarDownloadPolicy.MaxImageDimension + 1;
+        foreach (IImageFormat format in new IImageFormat[] { PngFormat.Instance, WebPFormat.Instance })
+        {
+            using MemoryStream input = new();
+            Image.FromPixels<Rgba32>(new Rgba32[width], width, 1).Save(input, format);
+            Assert.ThrowsExactly<InvalidDataException>(() => AvatarImage.ToPng(input.ToArray()));
+        }
     }
 }

@@ -9,17 +9,11 @@ namespace Celeste.Mod.MiaoNet;
 
 public sealed partial class PlayerListComponent : MiaoNetComponent
 {
-    public bool Active { get; set; }
-
     private readonly PlayerListEntryComparer pComparer;
     private readonly List<PlayerListChannelEntry> channelPlayerList;
 
-    private readonly MTexture texPlayerPaused;
-    private readonly MTexture texPlayerDebugMap;
-    private readonly MTexture texPlayerInteractions;
-    private readonly MTexture texLiveMode;
-    private readonly MTexture texTakingGolden;
-    private readonly MTexture texGroupPhotoMode;
+    internal readonly MTexture DebugMapIcon;
+    internal readonly (PlayerGlobalFlags Flag, MTexture Texture)[] StatusIcons;
 
     // -v ~ +v
     private const float PausedTexOffsetRange = 4f;
@@ -29,30 +23,64 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
     private float scroll;
     private float scrollTarget;
 
-    private static ClipType ClipType => MiaoNetModule.Settings.PlayerListMapNameClipType;
+    private const float LocateHighlightDuration = 5f;
+    private OnlinePlayer? locateHighlightPlayer;
+    private float locateHighlightRemaining;
+    private bool locateHighlightScrolled;
+    private float locateHighlightBlinkTimer;
+
+    // the widths the rows share, refreshed when the scale or live mode moves
+    private float measuredScale = float.NaN;
+    private bool measuredLiveMode;
+    private float spaceWidth;
+    private float colonWidth;
+    private float pingColumnWidth;
+
+    private readonly PlayerListConfig config;
+
+    // self is not part of any channel's player set, so its entry is kept here
+    private PlayerListEntry? selfEntry;
+
+    // recorded by the network events, applied together by ApplyListChanges()
+    private bool listChanged;
+    private bool rebuildEntries;
+    private bool pingsChanged;
+    private readonly HashSet<OnlinePlayer> movedPlayers = [];
+
+    public bool Active { get; set; }
 
     public PlayerListComponent(MiaoNetContext context)
         : base(context)
     {
+        config = new(MiaoNetModule.Settings);
         pComparer = new();
         channelPlayerList = new();
         context.ClientInitialized += Context_ClientInitialized;
-        // TODO surely full-rebuild is not necessary
-        // channel created/removed events are removed
-        // we may reintroduce those if needed
-        context.PlayerJoined += _ => BuildPlayerList();
-        context.PlayerLeft += _ => BuildPlayerList();
-        context.PlayerLocationChanged += (p, _) => UpdatePlayer(p);
-        context.PingDataReceived += Context_PingDataReceived;
-        context.SelfChannelMoved += _ => BuildPlayerList();
-        context.PlayerChannelMoved += (_, _) => BuildPlayerList();
+        // Rebuild lazily when the game or the web app needs the list. There are no channel
+        // created/removed events for now, so the channel list is walked as a whole, but the entries
+        // themselves are reused: building one does AreaData, Dialog and GFX lookups.
+        context.PacketProcessor.PlayerJoined += _ => listChanged = true;
+        context.PacketProcessor.PlayerLeft += _ => listChanged = true;
+        context.PacketProcessor.PlayerLocationChanged += (p, _) => movedPlayers.Add(p);
+        context.PacketProcessor.PingDataReceived += () => pingsChanged = true;
+        context.PacketProcessor.PlayerGlobalFlagsChanged += (_, _) => Revision++;
+        // Moving channels also replaces location data without a location notification.
+        context.PacketProcessor.SelfChannelMoved += () => listChanged = rebuildEntries = true;
+        context.PacketProcessor.PlayerChannelMoved += player =>
+        {
+            listChanged = true;
+            movedPlayers.Add(player);
+        };
 
-        texPlayerDebugMap = GFX.Gui["miaonet/debug_map"];
-        texPlayerPaused = GFX.Gui["miaonet/paused"];
-        texPlayerInteractions = GFX.Gui["miaonet/interactions"];
-        texLiveMode = GFX.Gui["miaonet/live_mode"];
-        texTakingGolden = GFX.Gui["miaonet/taking_golden"];
-        texGroupPhotoMode = GFX.Gui["miaonet/group_photo_mode"];
+        DebugMapIcon = GFX.Gui["miaonet/debug_map"];
+        StatusIcons = [
+            (PlayerGlobalFlags.Paused, GFX.Gui["miaonet/paused"]),
+            (PlayerGlobalFlags.Interactions, GFX.Gui["miaonet/interactions"]),
+            (PlayerGlobalFlags.LiveMode, GFX.Gui["miaonet/live_mode"]),
+            (PlayerGlobalFlags.TakingGolden, GFX.Gui["miaonet/taking_golden"]),
+            (PlayerGlobalFlags.GroupPhotoMode, GFX.Gui["miaonet/group_photo_mode"]),
+            (PlayerGlobalFlags.Watching, DebugMapIcon)
+        ];
 
         MiaoNetModule.Settings.SettingsChanged += Settings_SettingsChanged;
     }
@@ -61,11 +89,17 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
     {
         if (category is not SettingsCategory.PlayerList)
             return;
-        if (HasState)
-            BuildPlayerList();
+        if (!HasState)
+            return;
+
+        // the map and room strings are clipped when an entry is built
+        listChanged = true;
+        rebuildEntries = true;
     }
 
-    private void BuildPlayerList()
+    // rebuilds the channel sections from the client state. the walk stays because there are no channel
+    // created/removed events; entries are reused except on a settings change, which rebuilds them.
+    private void SyncPlayerList(bool reuseEntries = true)
     {
 #if MOCK_DATA
         int id = 0;
@@ -121,6 +155,7 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
             new(pv, pvChannelPlayerList)
         ]);
         SortPlayerList();
+        RefreshMeasurements();
         return;
 
         PlayerListEntry CreateTestPlayer(OnlineChannel channel, string name, string sid, string room)
@@ -133,11 +168,38 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
             {
                 Location = new PlayerLocation(sid, sid.Length != 0 ? (AreaMode)Random.Shared.Next(0, 3) : AreaMode.Normal, room),
                 LastPing = Random.Shared.Next(20, Random.Shared.Next(20, Random.Shared.Next(20, 2000)))
-            }, false, ClipType);
+            }, false, config.MapNameClipType);
         }
 #else
-        channelPlayerList.Clear();
+        // the entries we have, by player; leftover keys are players that left
+        var existing = new Dictionary<OnlinePlayer, PlayerListEntry>();
+        foreach (var channel in channelPlayerList)
+            foreach (var item in channel.Players)
+                existing.Add(item.Player, item);
+
         var state = ClientState;
+
+        PlayerListEntry Take(OnlinePlayer player)
+        {
+            if (reuseEntries && existing.Remove(player, out PlayerListEntry? entry))
+                return entry;
+
+            var created = new PlayerListEntry(player, state.ShowAvatar, config.MapNameClipType);
+            MeasureEntry(created);
+            return created;
+        }
+
+        channelPlayerList.Clear();
+
+        PlayerListEntry TakeSelf()
+        {
+            if (reuseEntries && selfEntry is not null)
+                return selfEntry;
+
+            selfEntry = new PlayerListEntry(state.Self, state.ShowAvatar, config.MapNameClipType);
+            MeasureEntry(selfEntry);
+            return selfEntry;
+        }
 
         foreach (var (_, channel) in state.Channels)
         {
@@ -149,11 +211,11 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
 
             // add self
             if (channel == state.SelfChannel)
-                playerListEntries.Add(new PlayerListEntry(state.Self, context.ShowAvatar, ClipType));
+                playerListEntries.Add(TakeSelf());
 
             // add other players
             foreach (var player in channel.Players)
-                playerListEntries.Add(new PlayerListEntry(player, context.ShowAvatar, ClipType));
+                playerListEntries.Add(Take(player));
 
             channelPlayerList.Add(new PlayerListChannelEntry(channel, playerListEntries));
         }
@@ -172,34 +234,78 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
             channelPlayerList.Add(privateChannelEntry);
         }
 #endif
+
+        // a row is measured when it is built; only a scale or live mode change redoes all of them
+        bool remeasureRows = measuredScale != config.Scale
+            || measuredLiveMode != MiaoNetModule.Settings.LiveMode;
+
+        RefreshSharedMeasurements();
+        if (remeasureRows)
+            MeasureAllEntries();
     }
 
-    private void Context_PingDataReceived()
+    internal int Revision { get; private set; }
+
+    internal IReadOnlyList<PlayerListChannelEntry> GetChannels()
     {
-        foreach (var channel in channelPlayerList)
-            foreach (var item in channel.Players)
-                item.UpdatePing();
+        ApplyListChanges();
+        return channelPlayerList;
     }
 
-    private void UpdatePlayer(OnlinePlayer player)
+    private void ApplyListChanges()
+    {
+        if (listChanged || pingsChanged || movedPlayers.Count != 0)
+            Revision++;
+
+        if (listChanged)
+        {
+            listChanged = false;
+            bool reuseEntries = !rebuildEntries;
+            rebuildEntries = false;
+            SyncPlayerList(reuseEntries);
+        }
+
+        if (pingsChanged)
+        {
+            pingsChanged = false;
+            foreach (var channel in channelPlayerList)
+                foreach (var item in channel.Players)
+                    item.UpdatePing();
+        }
+
+        if (movedPlayers.Count == 0)
+            return;
+
+        // after the sync: a channel move and a location change can land in the same frame
+        foreach (var player in movedPlayers)
+            RefreshEntry(player);
+
+        movedPlayers.Clear();
+        SortPlayerList();
+    }
+
+    // re-reads one row from the state; the caller sorts. a player that left has no row left.
+    private void RefreshEntry(OnlinePlayer player)
     {
 #if MOCK_DATA
         return;
 #endif
         var channel = channelPlayerList.Find(c => c.Channel == player.Channel);
-        var item = channel!.Players.Find(i => i.Player == player);
-        item!.Update(ClipType);
-        SortPlayerList();
-        return;
+        var item = channel?.Players.Find(i => i.Player == player);
+        if (item is null)
+            return;
+
+        item.Update(config.MapNameClipType);
+        MeasureEntry(item);
     }
 
     private void Context_ClientInitialized(ClientState state)
     {
-        BuildPlayerList();
+        listChanged = true;
         state.SelfLocationChanged += new(State_SelfLocationChanged);
 
         void State_SelfLocationChanged()
-            => UpdatePlayer(ClientState.Self);
+            => movedPlayers.Add(ClientState.Self);
     }
 
     private void SortPlayerList()
@@ -208,11 +314,28 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
             c.Players.Sort(pComparer.Compare);
     }
 
+    public void HighlightPlayer(OnlinePlayer player)
+    {
+        locateHighlightPlayer = player;
+        locateHighlightRemaining = LocateHighlightDuration;
+        locateHighlightScrolled = false;
+        locateHighlightBlinkTimer = 0f;
+    }
+
     public override void OnDisconnected()
     {
         Active = false;
         scroll = 0f;
+        locateHighlightPlayer = null;
+        locateHighlightRemaining = 0f;
+        locateHighlightScrolled = false;
+        locateHighlightBlinkTimer = 0f;
         channelPlayerList.Clear();
+        selfEntry = null;
+        listChanged = false;
+        rebuildEntries = false;
+        pingsChanged = false;
+        movedPlayers.Clear();
     }
 
     public override void Update()
@@ -254,6 +377,19 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
             }
         }
 
+        if (locateHighlightPlayer is not null)
+        {
+            locateHighlightRemaining -= Engine.RawDeltaTime;
+            locateHighlightBlinkTimer += Engine.RawDeltaTime;
+            if (locateHighlightRemaining <= 0f)
+            {
+                locateHighlightPlayer = null;
+                locateHighlightRemaining = 0f;
+                locateHighlightScrolled = false;
+                locateHighlightBlinkTimer = 0f;
+            }
+        }
+
         if (Active)
         {
             pausedTexFloatTimer += Engine.RawDeltaTime * 2f;
@@ -271,11 +407,63 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
         }
     }
 
-    // TODO this can still be optimized
+    // measures one row: the text through the entry, the icons here because the textures are here
+    private void MeasureEntry(PlayerListEntry item)
+    {
+        var settings = MiaoNetModule.Settings;
+        float scale = config.Scale;
+        float lineHeight = MiaoNetFont.ENZhsLineHeight * scale;
+
+        item.Measure(scale, settings.LiveMode);
+
+        PlayerGlobalFlags flags = item.Player.GlobalFlags;
+
+        float icons = 0f;
+        foreach (var (flag, texture) in StatusIcons)
+        {
+            if (flags.HasFlag(flag))
+                icons += (lineHeight / texture.Height) * texture.Width + (flag == PlayerGlobalFlags.Paused ? 2 * PausedTexOffsetRange : 0);
+        }
+
+        item.IconsWidth = icons;
+        item.MeasuredFlags = flags;
+        item.DebugMapWidth = (lineHeight / DebugMapIcon.Height) * DebugMapIcon.Width;
+        item.AreaIconWidth = item.AreaIconTexture is null
+            ? 0f
+            : (lineHeight / item.AreaIconTexture.Height) * item.AreaIconTexture.Width;
+    }
+
+    // the widths that aren't a single row's: the separators, the ping column and the headers
+    private void RefreshSharedMeasurements()
+    {
+        var settings = MiaoNetModule.Settings;
+        float scale = config.Scale;
+
+        measuredScale = scale;
+        measuredLiveMode = settings.LiveMode;
+
+        spaceWidth = MiaoNetFont.Measure(" ").X * scale;
+        colonWidth = MiaoNetFont.Measure(":").X * scale;
+        pingColumnWidth = MiaoNetFont.Measure($"{PlayerListEntry.MaxDisplayedPing}ms").X * scale + spaceWidth;
+
+        foreach (var channel in channelPlayerList)
+            channel.Measure(scale);
+    }
+
+    // every row, for when the scale or live mode moved under them
+    private void MeasureAllEntries()
+    {
+        foreach (var channel in channelPlayerList)
+            foreach (var item in channel.Players)
+                MeasureEntry(item);
+    }
+
     public override void Render()
     {
         if (!Active)
             return;
+
+        ApplyListChanges();
 
         /*
          * 
@@ -302,7 +490,14 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
          * <------------------------------------------ maxLineWidth ----------------------------------->   maxPingWidth
          */
 
-        float scale = MiaoNetModule.Settings.PlayerListUIScaleValue;
+        float scale = config.Scale;
+        float backgroundOpacity = config.BackgroundOpacity;
+        if (measuredScale != scale || measuredLiveMode != MiaoNetModule.Settings.LiveMode)
+        {
+            // the scale or live mode moved under the rows
+            RefreshSharedMeasurements();
+            MeasureAllEntries();
+        }
 
         const float RectXMargin = 16f;
         const float RectYMargin = 16f;
@@ -315,11 +510,8 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
         float lineHeight = MiaoNetFont.ENZhsLineHeight * scale;
         float playerEntryHeight = lineHeight + 2 * PlayerEntryYPadding;
 
-        float maxPingWidth = 0f;
         float maxLineWidth = 0f;
-
-        float spaceWidth = MiaoNetFont.Measure(" ").X * scale;
-        float colonWidth = MiaoNetFont.Measure(":").X * scale;
+        bool hasPing = false;
 
         Span<float> channelYOffsets = stackalloc float[channelPlayerList.Count];
         Span<float> channelHeights = stackalloc float[channelPlayerList.Count];
@@ -330,7 +522,7 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
             for (int i = 0; i < channelPlayerList.Count; i++)
             {
                 var channel = channelPlayerList[i];
-                float headerWidth = MiaoNetFont.Measure(channel.Header).X * scale;
+                float headerWidth = channel.HeaderWidth;
                 maxLineWidth = Math.Max(maxLineWidth, headerWidth);
 
                 curY += RectYMargin;
@@ -342,85 +534,28 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
                 {
                     var player = item.Player;
 
-                    float itemWidth = 0f;
+                    // the icons are part of the row width and only the flags move them
+                    if (item.MeasuredFlags != player.GlobalFlags)
+                        MeasureEntry(item);
 
-                    itemWidth += MiaoNetFont.Measure(item.DisplayName).X * scale;
-                    itemWidth += MiddlePadding;
-
-                    if (player.GlobalFlags.HasFlag(PlayerGlobalFlags.Paused))
-                    {
-                        float texScale = lineHeight / texPlayerPaused.Height;
-                        itemWidth += texScale * texPlayerPaused.Width + 2 * PausedTexOffsetRange;
-                    }
-
-                    if (player.GlobalFlags.HasFlag(PlayerGlobalFlags.Interactions))
-                    {
-                        float texScale = lineHeight / texPlayerInteractions.Height;
-                        itemWidth += texScale * texPlayerInteractions.Width;
-                    }
-
-                    if (player.GlobalFlags.HasFlag(PlayerGlobalFlags.LiveMode))
-                    {
-                        float texScale = lineHeight / texLiveMode.Height;
-                        itemWidth += texScale * texLiveMode.Width;
-                    }
-
-                    if (player.GlobalFlags.HasFlag(PlayerGlobalFlags.TakingGolden))
-                    {
-                        float texScale = lineHeight / texTakingGolden.Height;
-                        itemWidth += texScale * texTakingGolden.Width;
-                    }
-
-                    if (player.GlobalFlags.HasFlag(PlayerGlobalFlags.GroupPhotoMode))
-                    {
-                        float texScale = lineHeight / texGroupPhotoMode.Height;
-                        itemWidth += texScale * texGroupPhotoMode.Width;
-                    }
-
-                    if (player.GlobalFlags.HasFlag(PlayerGlobalFlags.Watching))
-                    {
-                        float texScale = lineHeight / texPlayerDebugMap.Height;
-                        itemWidth += texScale * texPlayerDebugMap.Width;
-                    }
+                    float itemWidth = item.NameWidth + MiddlePadding + item.IconsWidth;
 
                     if (!player.Location.IsEmpty)
                     {
-                        bool liveMode = MiaoNetModule.Settings.LiveMode;
-
                         itemWidth += colonWidth;
-                        if (!player.Location.IsInDebugMap)
-                        {
-                            itemWidth += MiaoNetFont.Measure(liveMode ? "*" : item.MapRoom!).X * scale;
-                        }
-                        else
-                        {
-                            float texScale = lineHeight / texPlayerDebugMap.Height;
-                            itemWidth += texScale * texPlayerDebugMap.Width;
-                        }
+                        itemWidth += player.Location.IsInDebugMap ? item.DebugMapWidth : item.RoomWidth;
 
                         if (item.AreaIconTexture is not null)
-                        {
-                            itemWidth += spaceWidth;
-                            float texScale = lineHeight / item.AreaIconTexture.Height;
-                            itemWidth += texScale * item.AreaIconTexture.Width;
-                        }
+                            itemWidth += spaceWidth + item.AreaIconWidth;
 
-                        itemWidth += spaceWidth;
-                        string mapName = item.IsLocallyKnownMap ? item.MapName! : liveMode ? "*" : item.MapName!;
-                        itemWidth += MiaoNetFont.Measure(mapName).X * scale;
+                        itemWidth += spaceWidth + item.MapNameWidth;
 
                         if (item.AreaModeText is not null)
-                        {
-                            itemWidth += spaceWidth;
-                            itemWidth += MiaoNetFont.Measure(item.AreaModeText).X * scale;
-                        }
+                            itemWidth += spaceWidth + item.AreaModeWidth;
                     }
 
                     if (item.PingText is not null)
-                    {
-                        float pingWidth = MiaoNetFont.Measure(item.PingText).X * scale + spaceWidth;
-                        maxPingWidth = Math.Max(maxPingWidth, pingWidth);
-                    }
+                        hasPing = true;
 
                     maxLineWidth = Math.Max(maxLineWidth, itemWidth);
 
@@ -433,17 +568,56 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
             }
         }
 
+        // the ping column is reserved at its widest when anything has a ping
+        float maxPingWidth = hasPing ? pingColumnWidth : 0f;
         float totalMaxLineWidth = maxLineWidth + maxPingWidth + 2 * PlayerEntryXPadding;
 
+        // scroll the located player to the vertical center once, on the first frame the list is open
+        float? highlightY = null;
+        float? highlightX = null;
+        float? highlightWidth = null;
+        if (locateHighlightPlayer is not null)
+        {
+            for (int i = 0; i < channelPlayerList.Count; i++)
+            {
+                var players = channelPlayerList[i].Players;
+                int index = players.FindIndex(p => p.Player == locateHighlightPlayer);
+                if (index < 0)
+                    continue;
+
+                float rowY = channelYOffsets[i] + RectYPadding + lineHeight + index * playerEntryHeight;
+                highlightY = rowY;
+                highlightX = RectXMargin + RectXPadding;
+                highlightWidth = totalMaxLineWidth + 2 * RectXPadding - 2 * RectXPadding;
+                if (!locateHighlightScrolled)
+                {
+                    locateHighlightScrolled = true;
+                    float contentHeight = 0f;
+                    for (int c = 0; c < channelPlayerList.Count; c++)
+                        contentHeight += channelHeights[c] + 2 * RectYMargin;
+                    float maxScroll = Math.Max(contentHeight - Engine.Height, 0f);
+                    float centered = rowY + scroll + playerEntryHeight * 0.5f - Engine.Height * 0.5f;
+                    scrollTarget = Math.Clamp(centered, 0f, maxScroll);
+                }
+                break;
+            }
+        }
+
         // draw background
+        Color panelColor = new Color(8, 12, 20) * backgroundOpacity;
+        Color panelBorder = Color.White * 0.09f;
+        Color panelHighlight = Color.White * 0.14f;
+        Color accentColor = new Color(120, 192, 255);
         for (int i = 0; i < channelPlayerList.Count; i++)
         {
             float dstX = RectXMargin, dstY = channelYOffsets[i];
             float dstWidth = totalMaxLineWidth + 2 * RectXPadding, dstHeight = channelHeights[i];
 
-            Draw.Rect(dstX, dstY, dstWidth, dstHeight, Color.Black * (0xcc / 255f));
-            Draw.Rect(dstX, dstY, dstWidth, 3f, Color.CornflowerBlue);
-            Draw.Rect(dstX, dstY, 3f, dstHeight, Color.Cyan);
+            MiaoNetBlur.DrawBackgroundRect(dstX, dstY, dstWidth, dstHeight, panelColor);
+
+            float headerHeight = RectYPadding + lineHeight;
+            Draw.Rect(dstX + 1f, dstY + 1f, dstWidth - 2f, headerHeight - 1f, Color.White * 0.035f);
+            Draw.Rect(dstX + RectXPadding, dstY + headerHeight, dstWidth - 2 * RectXPadding, 1f, Color.White * 0.08f);
 
             var players = channelPlayerList[i].Players;
             float curY = dstY + RectYPadding + lineHeight;
@@ -451,12 +625,25 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
             {
                 Color c = (j % 2) switch
                 {
-                    0 => new Color(0x00, 0x00, 0x00, 0x22),
-                    1 => new Color(0x22, 0x22, 0x22, 0x88),
+                    0 => Color.Black * 0.22f,
+                    1 => Color.White * 0.09f,
                 };
                 Draw.Rect(dstX + RectXPadding, curY, dstWidth - 2 * RectXPadding, playerEntryHeight, c);
                 curY += playerEntryHeight;
             }
+
+            if (highlightY is float hy && highlightX is float hx && highlightWidth is float hw
+                && hy >= dstY && hy < dstY + dstHeight)
+            {
+                Draw.Rect(hx, hy, hw, playerEntryHeight, Color.White * 0.05f);
+                float blink = 0.5f + 0.5f * MathF.Sin(locateHighlightBlinkTimer * 5f);
+                Color frameColor = Color.Lerp(accentColor * 0.35f, new Color(190, 232, 255), blink);
+                Draw.HollowRect(hx, hy, hw, playerEntryHeight, frameColor);
+            }
+
+            Draw.Rect(dstX, dstY, dstWidth, 1f, panelHighlight);
+            Draw.HollowRect(dstX, dstY, dstWidth, dstHeight, panelBorder);
+            Draw.Rect(dstX, dstY, 2f, dstHeight, accentColor * 0.8f);
         }
 
         // draw channels
@@ -472,7 +659,7 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
                 position: new(xOffset, curY),
                 justify: Vector2.Zero,
                 scale: Vector2.One * scale,
-                Color.Yellow
+                new Color(255, 226, 160)
             );
             curY += lineHeight;
             // draw players
@@ -485,56 +672,18 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
                 float x = xOffset + PlayerEntryXPadding;
                 // draw player name
                 MiaoNetFont.DrawName(item.Name, new(x, drawY), Vector2.Zero, Vector2.One * scale);
-                x += MiaoNetFont.Measure(item.DisplayName).X * scale;
+                x += item.NameWidth;
 
-                if (player.GlobalFlags.HasFlag(PlayerGlobalFlags.Paused))
+                foreach (var (flag, texture) in StatusIcons)
                 {
-                    x += PausedTexOffsetRange;
-
-                    float texScale = lineHeight / texPlayerPaused.Height;
-                    texPlayerPaused.Draw(new(x + pausedTexOffset, drawY), Vector2.Zero, Color.White, Vector2.One * texScale);
-
-                    x += texScale * texPlayerPaused.Width + PausedTexOffsetRange;
-                }
-
-                if (player.GlobalFlags.HasFlag(PlayerGlobalFlags.Interactions))
-                {
-                    float texScale = lineHeight / texPlayerInteractions.Height;
-                    texPlayerInteractions.Draw(new(x, drawY), Vector2.Zero, Color.White, Vector2.One * texScale);
-
-                    x += texScale * texPlayerInteractions.Width;
-                }
-
-                if (player.GlobalFlags.HasFlag(PlayerGlobalFlags.LiveMode))
-                {
-                    float texScale = lineHeight / texLiveMode.Height;
-                    texLiveMode.Draw(new(x, drawY), Vector2.Zero, Color.White, Vector2.One * texScale);
-
-                    x += texScale * texLiveMode.Width;
-                }
-
-                if (player.GlobalFlags.HasFlag(PlayerGlobalFlags.TakingGolden))
-                {
-                    float texScale = lineHeight / texTakingGolden.Height;
-                    texTakingGolden.Draw(new(x, drawY), Vector2.Zero, Color.White, Vector2.One * texScale);
-
-                    x += texScale * texTakingGolden.Width;
-                }
-
-                if (player.GlobalFlags.HasFlag(PlayerGlobalFlags.GroupPhotoMode))
-                {
-                    float texScale = lineHeight / texGroupPhotoMode.Height;
-                    texGroupPhotoMode.Draw(new(x, drawY), Vector2.Zero, Color.White, Vector2.One * texScale);
-
-                    x += texScale * texGroupPhotoMode.Width;
-                }
-
-                if (player.GlobalFlags.HasFlag(PlayerGlobalFlags.Watching))
-                {
-                    float texScale = lineHeight / texPlayerDebugMap.Height;
-                    texPlayerDebugMap.Draw(new(x, drawY), Vector2.Zero, Color.White, Vector2.One * texScale);
-
-                    x += texScale * texPlayerDebugMap.Width;
+                    if (!player.GlobalFlags.HasFlag(flag))
+                        continue;
+                    bool paused = flag == PlayerGlobalFlags.Paused;
+                    float padding = paused ? PausedTexOffsetRange : 0;
+                    float texScale = lineHeight / texture.Height;
+                    float drawX = x + padding + (paused ? pausedTexOffset : 0);
+                    texture.Draw(new(drawX, drawY), Vector2.Zero, Color.White, Vector2.One * texScale);
+                    x += texScale * texture.Width + 2 * padding;
                 }
 
                 // -- right to left drawing --
@@ -583,7 +732,7 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
                             scale: Vector2.One * scale,
                             item.MapSideColor
                         );
-                        x -= MiaoNetFont.Measure(item.AreaModeText).X * scale;
+                        x -= item.AreaModeWidth;
                         x -= spaceWidth;
                     }
 
@@ -598,7 +747,7 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
                         scale: Vector2.One * scale,
                         item.MapNameColor
                     );
-                    x -= MiaoNetFont.Measure(mapName).X * scale;
+                    x -= item.MapNameWidth;
                     x -= spaceWidth;
 
                     // draw a colon
@@ -621,13 +770,13 @@ public sealed partial class PlayerListComponent : MiaoNetComponent
                             scale: Vector2.One * scale,
                             Color.LightGray
                         );
-                        x -= MiaoNetFont.Measure(item.MapRoom!).X * scale;
+                        x -= item.RoomWidth;
                     }
                     else
                     {
-                        float texScale = lineHeight / texPlayerDebugMap.Height;
-                        texPlayerDebugMap.DrawJustified(new(x, drawY), Vector2.UnitX, Color.White, Vector2.One * texScale);
-                        x -= texScale * texPlayerDebugMap.Width;
+                        float texScale = lineHeight / DebugMapIcon.Height;
+                        DebugMapIcon.DrawJustified(new(x, drawY), Vector2.UnitX, Color.White, Vector2.One * texScale);
+                        x -= texScale * DebugMapIcon.Width;
                     }
                 }
 

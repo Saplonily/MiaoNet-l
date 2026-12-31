@@ -41,16 +41,19 @@ public static partial class Program
             .AddConfiguration(builder.Configuration.GetRequiredSection("Logging"))
             .AddSimpleConsole();
 
+        // TODO rolling: enable FileSizeLimitBytes once NReco stops "gluing" the index
+        // to the file name (logs/2026-09-151.log)
         if (!builder.Environment.IsDevelopment())
-            builder.Logging.AddFile($"logs/{DateTime.Now:yyyy-MM-dd}.log");
+            builder.Logging.AddFile(
+                Path.Combine("logs", $"{DateTime.Now:yyyy-MM-dd}.log"),
+                o => builder.Configuration.GetSection("Logging:File").Bind(o)
+            );
 
         // admin panel realtime log buffer
         AdminLogBuffer adminLogBuffer = new();
         builder.Services.AddSingleton(adminLogBuffer);
         builder.Logging.AddProvider(new AdminLogBufferLoggerProvider(adminLogBuffer));
 
-        builder.Services.AddSingleton<AdminChatBuffer>();
-        builder.Services.AddSingleton<TemporaryFreezeStore>();
         builder.Services.AddSingleton<AdminMetricsSampler>();
         builder.Services.AddHostedService(p => p.GetRequiredService<AdminMetricsSampler>());
 
@@ -61,19 +64,7 @@ public static partial class Program
             )
         );
 
-        builder.Services.AddSingleton<MiaoClientConnectionFactory>(p =>
-            (con, player, server) => new MiaoClientConnection(
-                con, player,
-                p.GetRequiredService<ILogger<MiaoClientConnection>>(),
-                server,
-                p.GetRequiredService<MiaoMetricsService>()
-            )
-        );
-
-        builder.Services.AddSingleton<MiaoServerService>();
-        builder.Services.AddSingleton<IMiaoServerService>(p => p.GetRequiredService<MiaoServerService>());
-        builder.Services.AddHostedService(s => s.GetRequiredService<MiaoServerService>());
-        builder.Services.AddSingleton<MiaoMetricsService>();
+        builder.Services.AddMiaoServer();
 #if USE_LOCALHOST_PFX
         builder.Services.AddSingleton<IMiaoCertificateService, LocalMiaoCertificateService>();
 #else
@@ -121,6 +112,17 @@ public static partial class Program
                 "content.json's Announcements must provide both SChinese and English."
             )
             .ValidateOnStart();
+
+        builder.Services
+            .AddOptions<KickReasonOptions>()
+            .Bind(builder.Configuration.GetRequiredSection("KickReasons"))
+            .Validate(
+                KickReasonOptions.IsConfigured,
+                "content.json's KickReasons must provide all reasons in SChinese and English."
+            )
+            .ValidateOnStart();
+
+        builder.Services.Configure<ChatChannelOptions>(builder.Configuration.GetSection("ChatChannels"));
 
         builder.Services.AddHostedService<MiaoHttpService>();
 

@@ -61,6 +61,7 @@ public sealed class CeleMiaoAuthenticatorTests
         );
 
         Assert.AreEqual(AuthenticationResultType.Success, initialResult.Type);
+        Assert.IsTrue(initialResult.HasUniqueAuthID);
         Assert.IsNotNull(initialResult.TokenData);
         Assert.IsNotNull(initialResult.PlayerInfo);
         Assert.AreEqual(new Color(0x12, 0x34, 0x56), initialResult.PlayerInfo.Color);
@@ -74,6 +75,7 @@ public sealed class CeleMiaoAuthenticatorTests
         );
 
         Assert.AreEqual(AuthenticationResultType.Success, refreshResult.Type);
+        Assert.IsTrue(refreshResult.HasUniqueAuthID);
         Assert.IsNotNull(refreshResult.TokenData);
         CollectionAssert.AreNotEqual(initialResult.TokenData, refreshResult.TokenData);
 

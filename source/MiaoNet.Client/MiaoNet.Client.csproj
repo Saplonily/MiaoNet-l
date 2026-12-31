@@ -2,7 +2,6 @@
   <Import Project="CelesteMod.props" />
 
   <PropertyGroup>
-    <CelesteRootPath>C:\Program Files (x86)\Steam\steamapps\common\Celeste</CelesteRootPath>
     <AssemblyName>MiaoNet</AssemblyName>
     <RootNamespace>Celeste.Mod.MiaoNet</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -10,17 +9,16 @@
     <ModAssetsCopyType>link</ModAssetsCopyType>
     <UseCelesteAnalyzer>false</UseCelesteAnalyzer>
     <UseCelestePublicizer>true</UseCelestePublicizer>
-    <DefineConstants>$(DefineConstants);MIAO_CLIENT;SAFE_GUARD</DefineConstants>
+    <DefineConstants>$(DefineConstants);MIAO_MOD_CLIENT;SAFE_GUARD</DefineConstants>
     <DefineConstants Condition="$(Configuration) == 'Debug'">$(DefineConstants);PACKET_TRACING</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="RecursiveAI.OneImage" Version="1.16.0" />
     <Compile Include="../MiaoNet.Shared/**/*.cs" Exclude="../MiaoNet.Shared/Primitives/**/*.cs" LinkBase="0-Shared" />
-    <Compile Include="../ChatInputBox/ChatInputBox/**/*.cs" LinkBase="0-Shared/ChatInputBox" />
-		<Compile Include="../MiaoNet.ClientShared/**/*.cs" LinkBase="1-ClientShared" />
+    <Compile Include="../MiaoNet.ClientShared/**/*.cs" LinkBase="1-ClientShared" />
 
-		<None Include="CelesteMod*" Visible="false" />
+    <None Include="CelesteMod*" Visible="false" />
   </ItemGroup>
 
   <ItemGroup Condition="$(UseLocalhostPfx) == 'true'">
@@ -29,6 +27,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="ClientRC/success.html" LogicalName="ClientRC.success.html" />
+    <EmbeddedResource Include="Companion\*.html;Companion\*.js;Companion\*.css" LogicalName="Companion.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <Import Project="CelesteMod.targets" />
